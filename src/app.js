@@ -4,6 +4,7 @@ import { TelegramClient, Api } from 'telegram';
 import { StringSession } from 'telegram/sessions';
 import { NewMessage, Raw } from 'telegram/events';
 import Recorder from 'opus-recorder';
+import bigInt from 'big-integer';
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut, updatePassword } from 'firebase/auth';
 import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, onSnapshot, query, where, getDocs } from 'firebase/firestore';
@@ -16,7 +17,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
 const DOMAIN = '@tg-kpi.app';
-const VERSION = '2026-12-14.5';
+const VERSION = '2026-12-14.6';
 const loginToEmail = (l) => l.trim().toLowerCase().replace(/\s+/g, '') + DOMAIN;
 const nowSec = () => Math.floor(Date.now() / 1000);
 const pad = (n) => (n < 10 ? '0' : '') + n;
@@ -840,12 +841,39 @@ async function getMedia(mk, opts) {
   const ck = mk + (opts && opts.thumb != null ? ':t' : '');
   if (mediaCache.has(ck)) return mediaCache.get(ck);
   const m = findMsg(mk); const L = live[openItem.acc]; if (!m || !L) throw new Error('нет сообщения');
-  const buf = await dl(() => L.c.downloadMedia(m, opts || {}));
+  const buf = await dl(() => (m.photo && !(opts && opts.thumb != null)) ? downloadPhotoFull(L.c, m.photo).catch(() => L.c.downloadMedia(m, {})) : L.c.downloadMedia(m, opts || {}));
   if (!buf || !buf.length) throw new Error('пусто');
   const type = m.photo || (opts && opts.thumb != null) ? 'image/jpeg' : (m.document && m.document.mimeType) || 'application/octet-stream';
   const r = { url: URL.createObjectURL(new Blob([buf], { type })), name: fileName(m) };
   mediaCache.set(ck, r);
   return r;
+}
+// Фото в полном размере. Стандартная загрузка GramJS обрывается на первой части
+// «прогрессивного» JPEG, и картинка получается мутной. Качаем сами до конца файла.
+async function downloadPhotoFull(c, ph) {
+  const sizes = (ph.sizes || []).filter((x) => x.className === 'PhotoSize' || x.className === 'PhotoSizeProgressive');
+  if (!sizes.length) return c.downloadMedia({ photo: ph });
+  sizes.sort((a, b) => a.w * a.h - b.w * b.h);
+  const sz = sizes[sizes.length - 1];
+  const total = sz.className === 'PhotoSizeProgressive' ? Math.max(...sz.sizes) : sz.size;
+  const loc = new Api.InputPhotoFileLocation({ id: ph.id, accessHash: ph.accessHash, fileReference: ph.fileReference, thumbSize: sz.type });
+  const MB = 1048576;
+  let sender = await c.getSender(ph.dcId);
+  const parts = []; let got = 0;
+  for (let guard = 0; got < total && guard < 200; guard++) {
+    const offset = Math.floor(got / 1024) * 1024;
+    let limit = MB - (offset % MB);
+    limit = Math.min(limit, Math.ceil((total - offset) / 1024) * 1024 + 1024);
+    limit = Math.min(limit, MB - (offset % MB));
+    let r;
+    try { r = await c.invokeWithSender(new Api.upload.GetFile({ location: loc, offset: bigInt(offset), limit, precise: true }), sender); }
+    catch (e) { if (e.newDc) { sender = await c.getSender(e.newDc); continue; } throw e; }
+    const b = r.bytes; if (!b || !b.length) break;
+    const skip = got - offset;
+    if (b.length <= skip) break;
+    parts.push(b.slice(skip)); got += b.length - skip;
+  }
+  return Buffer.concat(parts);
 }
 function saveAs(r) { const a = document.createElement('a'); a.href = r.url; a.download = r.name; document.body.appendChild(a); a.click(); a.remove(); }
 

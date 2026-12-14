@@ -16,6 +16,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
 const DOMAIN = '@tg-kpi.app';
+const VERSION = '2026-12-14.4';
 const loginToEmail = (l) => l.trim().toLowerCase().replace(/\s+/g, '') + DOMAIN;
 const nowSec = () => Math.floor(Date.now() / 1000);
 const pad = (n) => (n < 10 ? '0' : '') + n;
@@ -258,7 +259,7 @@ async function attach(acc, c) {
   renderTg();
   c.addEventHandler((ev) => onNewMessage(acc.id, ev).catch(() => {}), new NewMessage({}));
   c.addEventHandler((u) => onRaw(acc.id, u).catch(() => {}), new Raw({}));
-  enableCalls(c).catch(() => {});
+  enableCalls(c).catch((e) => { diag.calls[acc.id] = 'ошибка: ' + ((e && e.errorMessage) || e); diagRender(); });
   setTimeout(() => poll(acc.id), 20000);
   scan(acc.id).catch((e) => note('tgMsg', friendly(e), true));
 }
@@ -269,17 +270,38 @@ async function attach(acc, c) {
 async function enableCalls(c) {
   const r = await c.invoke(new Api.account.GetAuthorizations());
   const cur = (r.authorizations || []).find((a) => a.current);
-  if (cur && cur.callRequestsDisabled) await c.invoke(new Api.account.ChangeAuthorizationSettings({ hash: cur.hash, callRequestsDisabled: false }));
+  const id = String((await c.getMe()).id);
+  const accId = Object.keys(live).find((a) => live[a].c === c) || id;
+  diag.calls[accId] = cur ? (cur.callRequestsDisabled ? 'были выключены, включаю' : 'включён') : 'не удалось проверить';
+  if (cur && cur.callRequestsDisabled) {
+    await c.invoke(new Api.account.ChangeAuthorizationSettings({ hash: cur.hash, callRequestsDisabled: false }));
+    diag.calls[accId] = 'включил';
+  }
+  diagRender();
   try { await c.invoke(new Api.updates.GetState()); } catch (e) {}
 }
 let calls = {};          // id -> документ calls/{id}
 const ringing = {};      // id -> {acc, caller, at}
+const diag = { updates: 0, last: [], calls: {} };
+function diagRender() {
+  const el = $('diag'); if (!el) return;
+  el.innerHTML = 'Версия: ' + VERSION + '<br>Обновлений от Telegram: <b>' + diag.updates + '</b>' +
+    '<br>Приём звонков: ' + (Object.entries(diag.calls).map(([a, v]) => esc((live[a] && live[a].name) || a) + ' — ' + esc(v)).join(', ') || '—') +
+    '<br>Последние: <span class="mute">' + diag.last.map(esc).join(', ') + '</span>';
+}
 async function onRaw(accId, u) {
+  if (u && u.className) {
+    diag.updates++; diag.last.unshift(u.className + (u.phoneCall ? '/' + u.phoneCall.className : '')); diag.last = diag.last.slice(0, 12); diagRender();
+  }
   if (u.className === 'UpdatePhoneCall') {
     const pc = u.phoneCall, id = accId + '_' + String(pc.id);
     if (pc.className === 'PhoneCallRequested' && String(pc.participantId) === String(live[accId].me.id)) {
       let caller = 'Неизвестный';
-      try { caller = titleOf(await live[accId].c.getEntity(pc.adminId)); } catch (e) {}
+      try {
+        let ent = null;
+        if (u._entities) for (const [, v] of u._entities) if (v && String(v.id) === String(pc.adminId)) ent = v;
+        caller = titleOf(ent || await Promise.race([live[accId].c.getEntity(pc.adminId), sleep(3000).then(() => null)]));
+      } catch (e) {}
       ringing[id] = { acc: accId, caller, callerId: String(pc.adminId), at: Date.now() };
       setDoc(doc(db, 'calls', id), { acc: accId, accName: live[accId].name, caller, callerId: String(pc.adminId), at: Date.now(), state: 'ringing' }, { merge: true }).catch(() => {});
       ring(true); notify('📞 Звонок: ' + caller, 'на аккаунт ' + live[accId].name);
@@ -298,7 +320,12 @@ async function onRaw(accId, u) {
     try { caller = titleOf(await live[accId].c.getEntity(m.peerId)); } catch (e) {}
     setDoc(doc(db, 'calls', id), { acc: accId, accName: live[accId].name, caller: caller || (ringing[id] && ringing[id].caller) || '', at: m.date * 1000, endAt: Date.now(), duration: a.duration || 0, state: missed ? 'missed' : 'answered', shiftKey: (() => { const sh = shiftOf(m.date * 1000); return sh.day + '_' + sh.name; })(), shiftDay: shiftOf(m.date * 1000).day }, { merge: true }).catch(() => {});
     delete ringing[id]; ring(Object.keys(ringing).length > 0); renderCalls();
+    if (missed) toast('📞 Пропущенный звонок: ' + (caller || 'неизвестный') + ' (' + live[accId].name + ')');
   }
+}
+function toast(t) {
+  const d = document.createElement('div'); d.className = 'toast'; d.textContent = t;
+  document.body.appendChild(d); setTimeout(() => d.remove(), 15000); d.onclick = () => d.remove();
 }
 let audioCtx = null, ringTimer = null;
 function ring(on) {

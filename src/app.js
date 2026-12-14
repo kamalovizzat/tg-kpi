@@ -17,7 +17,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
 const DOMAIN = '@tg-kpi.app';
-const VERSION = '2026-12-14.7';
+const VERSION = '2026-12-14.8';
 const loginToEmail = (l) => l.trim().toLowerCase().replace(/\s+/g, '') + DOMAIN;
 const nowSec = () => Math.floor(Date.now() / 1000);
 const pad = (n) => (n < 10 ? '0' : '') + n;
@@ -1022,9 +1022,20 @@ $('recCancel').onclick = () => stopRec(true);
 
 function progress(p) { $('upProgress').classList.toggle('hidden', p == null); if (p != null) $('upProgress').textContent = 'Отправка… ' + Math.round(p * 100) + '%'; }
 
-async function afterSent(it) {
+async function afterSent(it, sentAt) {
+  sentAt = sentAt || Date.now();
   try {
-    if (!claims[it.k] || claims[it.k].uid !== me.uid) await claimTask(it, true);   // ответил, не нажав «Взял» — берём автоматически
+    if (!claims[it.k] || claims[it.k].uid !== me.uid) {
+      // написал в чат, не нажав «Взял» — берём автоматически (например, «hello» в группе)
+      let extra;
+      if (!queue[it.k]) {
+        // запрос считается с первого сообщения водителей после нашего прошлого ответа
+        let first = null;
+        for (let i = chatMsgs.length - 1; i >= 0; i--) { const x = chatMsgs[i]; if (x.date * 1000 >= sentAt - 2000 && x.out) continue; if (x.out) break; if (x.className === 'Message') first = x; }
+        if (first && first.date * 1000 > Date.now() - 12 * 3600e3) extra = { requestAt: first.date * 1000 };
+      }
+      await claimTask(it, true, extra);
+    }
     const cl = claims[it.k];
     const t = cl && myTasks.find((x) => x.id === cl.task);
     if (cl && cl.task && !(t && t.firstReplyAt)) {

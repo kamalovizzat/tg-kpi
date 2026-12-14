@@ -17,7 +17,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
 const DOMAIN = '@tg-kpi.app';
-const VERSION = '2026-12-14.8';
+const VERSION = '2026-12-14.9';
 const loginToEmail = (l) => l.trim().toLowerCase().replace(/\s+/g, '') + DOMAIN;
 const nowSec = () => Math.floor(Date.now() / 1000);
 const pad = (n) => (n < 10 ? '0' : '') + n;
@@ -124,6 +124,7 @@ $('logoutBtn').onclick = () => signOut(auth).then(() => location.reload());
 function startApp() {
   show('scrApp');
   $('meName').textContent = me.name + (me.role === 'admin' ? ' (руководитель)' : '');
+  $('verLbl').textContent = 'v' + VERSION.slice(-4);
   $('adminTab').classList.toggle('hidden', me.role !== 'admin');
   tick();
   unsub.push(onSnapshot(collection(db, 'employees'), (s) => {
@@ -153,6 +154,14 @@ function startApp() {
   tab('queue');
 }
 
+async function checkUpdate() {
+  try {
+    const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' });
+    const v = (await r.text()).trim();
+    if (v && v !== VERSION) $('updBar').classList.remove('hidden');
+  } catch (e) {}
+}
+setInterval(checkUpdate, 5 * 60 * 1000); setTimeout(checkUpdate, 5000);
 function tick() {
   if (me && db) watchMine();
   const s = shiftOf(Date.now());
@@ -891,20 +900,29 @@ async function getMedia(mk, opts) {
   const ck = mk + (opts && opts.thumb != null ? ':t' : '');
   if (mediaCache.has(ck)) return mediaCache.get(ck);
   const m = findMsg(mk); const L = live[openItem.acc]; if (!m || !L) throw new Error('нет сообщения');
-  const buf = await dl(() => (m.photo && !(opts && opts.thumb != null)) ? downloadPhotoFull(L.c, m.photo).catch(() => L.c.downloadMedia(m, {})) : L.c.downloadMedia(m, opts || {}));
+  let how = '';
+  const buf = await dl(async () => {
+    if (m.photo && !(opts && opts.thumb != null)) {
+      try { const b = await downloadPhotoFull(L.c, m.photo); how = photoInfo; return b; }
+      catch (e) { how = 'запасной способ (' + ((e && (e.errorMessage || e.message)) || e) + ')'; return L.c.downloadMedia(m, {}); }
+    }
+    return L.c.downloadMedia(m, opts || {});
+  });
   if (!buf || !buf.length) throw new Error('пусто');
   const type = m.photo || (opts && opts.thumb != null) ? 'image/jpeg' : (m.document && m.document.mimeType) || 'application/octet-stream';
-  const r = { url: URL.createObjectURL(new Blob([buf], { type })), name: fileName(m) };
+  const r = { url: URL.createObjectURL(new Blob([buf], { type })), name: fileName(m), how, bytes: buf.length };
   mediaCache.set(ck, r);
   return r;
 }
 // Фото в полном размере. Стандартная загрузка GramJS обрывается на первой части
 // «прогрессивного» JPEG, и картинка получается мутной. Качаем сами до конца файла.
+let photoInfo = '';
 async function downloadPhotoFull(c, ph) {
   const sizes = (ph.sizes || []).filter((x) => x.className === 'PhotoSize' || x.className === 'PhotoSizeProgressive');
   if (!sizes.length) return c.downloadMedia({ photo: ph });
   sizes.sort((a, b) => a.w * a.h - b.w * b.h);
   const sz = sizes[sizes.length - 1];
+  photoInfo = 'размер ' + sz.type + ' ' + sz.w + '×' + sz.h + ' (варианты: ' + (ph.sizes || []).map((x) => x.type || x.className).join(',') + ')';
   const total = sz.className === 'PhotoSizeProgressive' ? Math.max(...sz.sizes) : sz.size;
   const loc = new Api.InputPhotoFileLocation({ id: ph.id, accessHash: ph.accessHash, fileReference: ph.fileReference, thumbSize: sz.type });
   const MB = 1048576;
@@ -965,6 +983,8 @@ function hydrateMedia(el) {
 function openViewer(r) {
   $('viewer').classList.remove('hidden');
   $('viewerImg').src = r.url;
+  $('viewerInfo').textContent = '';
+  $('viewerImg').onload = () => { $('viewerInfo').textContent = $('viewerImg').naturalWidth + '×' + $('viewerImg').naturalHeight + ' · ' + size(r.bytes || 0) + (r.how ? ' · ' + r.how : ''); };
   $('viewerSave').onclick = (e) => { e.stopPropagation(); saveAs(r); };
 }
 $('viewer').onclick = () => $('viewer').classList.add('hidden');

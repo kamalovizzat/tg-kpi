@@ -3,6 +3,7 @@
 import { TelegramClient, Api } from 'telegram';
 import { StringSession } from 'telegram/sessions';
 import { NewMessage } from 'telegram/events';
+import Recorder from 'opus-recorder';
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut, updatePassword } from 'firebase/auth';
 import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, onSnapshot, query, where, getDocs } from 'firebase/firestore';
@@ -354,7 +355,7 @@ function renderQueue() {
     const lvl = w >= RED ? 'red' : w >= YELLOW ? 'yel' : '';
     const acc = saved.length > 1 && live[i.acc] ? '<span class="mute small"> · ' + esc(live[i.acc].name) + '</span>' : '';
     return `<div class="qi ${lvl} ${current === i.k ? 'sel' : ''}" data-k="${esc(i.k)}">
-      <div class="qt"><b>${i.kind === 'group' ? '👥 ' : ''}${esc(i.title)}</b>${acc}<span class="wait">${dur(w)}</span></div>
+      <div class="qt">${avatar(i.title, i.chatId)}<b>${i.kind === 'group' ? '👥 ' : ''}${esc(i.title)}</b>${acc}<span class="wait">${dur(w)}</span></div>
       <div class="qp">${i.count > 1 ? '<span class="cnt">' + i.count + '</span>' : ''}${esc(i.preview)}</div>
       <div class="qc">${cl ? (cl.uid === me.uid ? '🔒 Вы взяли' : '🔒 ' + esc(cl.name)) : '<span class="mute">свободен</span>'}</div>
     </div>`;
@@ -366,24 +367,83 @@ document.querySelectorAll('[data-f]').forEach((b) => {
 });
 $('rescan').onclick = () => { for (const k of Object.keys(queue)) delete queue[k]; renderQueue(); Object.keys(live).forEach((a) => scan(a)); };
 
-/* ---------------- открытый чат ---------------- */
-let openItem = null;   // снимок открытого запроса (сохраняется, даже если он ушёл из очереди)
-let replyTo = null;
+/* ---------------- все чаты ---------------- */
+let mode = 'queue';
+let allChats = [];   // [{k, acc, chatId, entity, kind, title, date, preview, unread}]
+document.querySelectorAll('[data-mode]').forEach((b) => {
+  b.onclick = () => {
+    mode = b.dataset.mode;
+    document.querySelectorAll('[data-mode]').forEach((x) => x.classList.toggle('on', x === b));
+    $('queueBox').classList.toggle('hidden', mode !== 'queue');
+    $('allBox').classList.toggle('hidden', mode !== 'all');
+    if (mode === 'all') loadAllChats();
+  };
+});
+$('chatSearch').oninput = () => renderAllChats();
+async function loadAllChats() {
+  $('allList').innerHTML = '<div class="empty">Загружаю чаты…</div>';
+  const res = [];
+  for (const accId of Object.keys(live)) {
+    try {
+      for await (const d of live[accId].c.iterDialogs({ limit: 150 })) {
+        const e = d.entity; if (!e || d.isChannel && !d.isGroup) continue;
+        if (d.isUser && (e.self || String(e.id) === '777000')) continue;
+        res.push({ k: key(accId, String(d.id)), acc: accId, chatId: String(d.id), entity: e, kind: d.isGroup ? 'group' : 'private', title: titleOf(e), date: d.date || 0, preview: d.message ? preview(d.message) : '', unread: d.unreadCount || 0 });
+      }
+    } catch (e) { note('qMsg', friendly(e), true); }
+  }
+  allChats = res.sort((a, b) => b.date - a.date);
+  renderAllChats();
+}
+function renderAllChats() {
+  const q = $('chatSearch').value.trim().toLowerCase();
+  const list = allChats.filter((c) => !q || c.title.toLowerCase().includes(q)).slice(0, 200);
+  $('allList').innerHTML = list.length ? list.map((c) => `<div class="qi ${current === c.k ? 'sel' : ''}" data-k="${esc(c.k)}">
+      <div class="qt">${avatar(c.title, c.chatId)}<b>${c.kind === 'group' ? '👥 ' : ''}${esc(c.title)}</b><span class="wait mute">${c.date ? dayTime(c.date) : ''}</span></div>
+      <div class="qp">${c.unread ? '<span class="cnt">' + c.unread + '</span>' : ''}${esc(c.preview)}</div></div>`).join('') : '<div class="empty">Ничего не найдено</div>';
+  $('allList').querySelectorAll('.qi').forEach((el) => { el.onclick = () => openChat(el.dataset.k, allChats.find((c) => c.k === el.dataset.k)); });
+}
 
-function openChat(k) {
-  current = k; openItem = { ...queue[k] };
-  replyTo = openItem.kind === 'group' ? openItem.lastId : null;
+/* ---------------- вид чата ---------------- */
+const COLORS = ['#e17076', '#7bc862', '#e5a64e', '#65aadd', '#a695e7', '#ee7aae', '#6ec9cb', '#faa774'];
+const colorOf = (id) => COLORS[Math.abs(parseInt(String(id).slice(-6), 10) || 0) % COLORS.length];
+const initials = (t) => (t || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+const avatar = (title, id) => `<span class="ava" style="background:${colorOf(id)}">${esc(initials(title))}</span>`;
+const dayKey = (sec) => new Date(sec * 1000).toDateString();
+function dayLabel(sec) {
+  const d = new Date(sec * 1000), t = new Date();
+  if (d.toDateString() === t.toDateString()) return 'Сегодня';
+  t.setDate(t.getDate() - 1); if (d.toDateString() === t.toDateString()) return 'Вчера';
+  return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
+}
+const dayTime = (sec) => (dayKey(sec) === new Date().toDateString() ? hm(sec) : new Date(sec * 1000).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }));
+const size = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + ' МБ' : Math.max(1, Math.round(n / 1024)) + ' КБ');
+
+let openItem = null;   // открытый чат (сохраняется, даже если запрос ушёл из очереди)
+let replyTo = null;
+let chatMsgs = [];
+let stick = true;   // держать прокрутку внизу
+$('msgs').addEventListener('scroll', () => { const b = $('msgs'); stick = b.scrollHeight - b.scrollTop - b.clientHeight < 80; });     // сообщения открытого чата, от старых к новым
+const mediaCache = new Map();   // acc:chat:msg -> {url, name}
+
+function openChat(k, fromList) {
+  const base = queue[k] || fromList; if (!base) return;
+  current = k; openItem = { ...base };
+  replyTo = queue[k] && openItem.kind === 'group' ? openItem.lastId : null;
+  chatMsgs = []; pending = [];
   $('chatPane').classList.remove('hidden'); $('chatEmpty').classList.add('hidden');
-  $('replyText').value = '';
-  renderQueue(); renderChatHead(); loadChat();
+  $('replyText').value = ''; renderPending(); renderReplyBar();
+  $('msgs').innerHTML = '<div class="empty">Загружаю…</div>';
+  renderQueue(); if (mode === 'all') renderAllChats(); renderChatHead(); loadChat(true);
   $('replyText').focus();
 }
 
 function renderChatHead() {
   if (!openItem) return;
   const cl = claims[openItem.k], inQ = !!queue[openItem.k];
+  $('chatAva').innerHTML = avatar(openItem.title, openItem.chatId);
   $('chatTitle').textContent = (openItem.kind === 'group' ? '👥 ' : '') + openItem.title;
-  $('chatSub').textContent = inQ ? 'Ждёт ' + dur(nowSec() - openItem.firstAt) + ' · с ' + hm(openItem.firstAt) : 'Запрос закрыт';
+  $('chatSub').textContent = inQ ? 'Ждёт ' + dur(nowSec() - queue[openItem.k].firstAt) + ' · с ' + hm(queue[openItem.k].firstAt) : (openItem.kind === 'group' ? 'группа' : 'нет открытого запроса');
   $('claimInfo').innerHTML = cl ? (cl.uid === me.uid ? '🔒 Вы взяли в работу' : '🔒 Взял(а): <b>' + esc(cl.name) + '</b>') : '';
   $('claimBtn').classList.toggle('hidden', !inQ || (cl && cl.uid === me.uid));
   $('claimBtn').textContent = cl ? 'Забрать себе' : 'Взял в работу';
@@ -395,7 +455,7 @@ $('claimBtn').onclick = async () => {
   if (!openItem) return;
   const cl = claims[openItem.k];
   if (cl && cl.uid !== me.uid && !confirm('Этот запрос уже взял(а) ' + cl.name + '. Забрать себе?')) return;
-  try { await setDoc(doc(db, 'claims', openItem.k), { uid: me.uid, name: me.name, at: Date.now(), reqId: openItem.firstId }); }
+  try { await setDoc(doc(db, 'claims', openItem.k), { uid: me.uid, name: me.name, at: Date.now(), reqId: queue[openItem.k] ? queue[openItem.k].firstId : 0 }); }
   catch (e) { alert(friendly(e)); }
 };
 $('releaseBtn').onclick = () => { if (openItem) deleteDoc(doc(db, 'claims', openItem.k)).catch(() => {}); };
@@ -404,51 +464,261 @@ $('doneBtn').onclick = () => {
   resolve(openItem.k); renderQueue(); renderChatHead();
 };
 
-async function loadChat() {
+async function loadChat(scrollDown, older) {
   const it = openItem; if (!it) return;
-  const L = live[it.acc]; if (!L) return;
+  const L = live[it.acc]; if (!L) { $('msgs').innerHTML = '<div class="empty">Аккаунт не подключён на этом компьютере.</div>'; return; }
   const box = $('msgs');
   try {
-    const msgs = await L.c.getMessages(it.entity, { limit: 40 });
+    const opts = { limit: 40 };
+    if (older && chatMsgs.length) opts.offsetId = chatMsgs[0].id;
+    const got = (await L.c.getMessages(it.entity, opts)).filter((m) => m.className === 'Message' || m.className === 'MessageService');
     if (!openItem || openItem.k !== it.k) return;
-    msgs.reverse();
-    box.innerHTML = msgs.filter((m) => m.className === 'Message').map((m) => {
-      let who = '';
-      if (it.kind === 'group' && !m.out) who = '<div class="who">' + esc(titleOf(m.sender)) + '</div>';
-      const body = m.message ? esc(m.message).replace(/\n/g, '<br>') : '<i class="mute">' + preview(m) + '</i>';
-      const mark = (it.kind === 'group' && m.mentioned) ? ' ment' : '';
-      return `<div class="msg ${m.out ? 'out' : 'in'}${mark}" data-id="${m.id}">${who}${body}<div class="tm">${hm(m.date)}</div></div>`;
-    }).join('');
-    if (it.kind === 'group') {
-      box.querySelectorAll('.msg.in').forEach((el) => { el.title = 'Нажмите, чтобы ответить на это сообщение'; el.onclick = () => { replyTo = +el.dataset.id; markReply(); }; });
-      markReply();
+    got.reverse();
+    if (older) chatMsgs = got.concat(chatMsgs);
+    else {   // свежая порция: сливаем с уже загруженными старыми
+      const firstNew = got.length ? got[0].id : Infinity;
+      chatMsgs = chatMsgs.filter((m) => m.id < firstNew).concat(got);
     }
-    box.scrollTop = box.scrollHeight;
+    const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    const prevH = box.scrollHeight, prevTop = box.scrollTop;
+    renderMsgs(older ? false : got.length === 40);
+    if (older) box.scrollTop = box.scrollHeight - prevH + prevTop;
+    else if (scrollDown || atBottom) { box.scrollTop = box.scrollHeight; stick = true; }
     renderChatHead();
-  } catch (e) { box.innerHTML = '<div class="warn">' + friendly(e) + '</div>'; }
+  } catch (e) { box.innerHTML = '<div class="warn pad">' + friendly(e) + '</div>'; }
 }
-function markReply() {
-  $('msgs').querySelectorAll('.msg').forEach((el) => el.classList.toggle('rt', +el.dataset.id === replyTo));
+
+function quoteOf(id) {
+  const m = chatMsgs.find((x) => x.id === id);
+  if (!m) return '';
+  const who = m.out ? 'Вы' : titleOf(m.sender);
+  return `<div class="quote" data-jump="${id}"><b>${esc(who)}</b><div>${esc(preview(m))}</div></div>`;
+}
+
+function mediaHtml(m) {
+  const id = esc(it_mkey(m));
+  if (m.photo) return `<div class="media photo" data-media="${id}"><div class="ph">📷 загрузка…</div></div>`;
+  if (m.sticker) return `<div class="media sticker" data-media="${id}"><div class="ph">стикер</div></div>`;
+  if (m.voice || m.audio) {
+    const d = m.document; const a = (d.attributes || []).find((x) => x.className === 'DocumentAttributeAudio');
+    return `<div class="media audio" data-media="${id}" data-play="1"><button class="round">▶</button><span>${m.voice ? 'Голосовое' : esc(fileName(m))} · ${a ? dur(a.duration) : ''}</span></div>`;
+  }
+  if (m.video || m.gif) return `<div class="media video" data-media="${id}" data-play="1"><div class="ph">🎬 видео · ${size(+m.document.size)}<br><button class="ghost small">Открыть</button></div></div>`;
+  if (m.document) return `<div class="media doc" data-media="${id}"><span class="fi">📄</span><span><b>${esc(fileName(m))}</b><br><span class="mute small">${size(+m.document.size)}</span></span><button class="ghost small" data-save="1">Скачать</button></div>`;
+  if (m.geo) return `<div class="media"><a target="_blank" rel="noopener" href="https://maps.google.com/?q=${m.geo.lat},${m.geo.long}">📍 Локация на карте</a></div>`;
+  if (m.contact) return `<div class="media">👤 ${esc(m.contact.firstName || '')} ${esc(m.contact.phoneNumber || '')}</div>`;
+  if (m.media) return '<div class="media mute">[вложение]</div>';
+  return '';
+}
+const it_mkey = (m) => openItem.acc + ':' + openItem.chatId + ':' + m.id;
+function fileName(m) {
+  const d = m.document; if (!d) return m.photo ? 'photo_' + m.id + '.jpg' : 'file_' + m.id;
+  const a = (d.attributes || []).find((x) => x.className === 'DocumentAttributeFilename');
+  if (a) return a.fileName;
+  const ext = (d.mimeType || '').split('/')[1] || 'bin';
+  return (m.voice ? 'voice_' : m.video ? 'video_' : 'file_') + m.id + '.' + ext.replace('mpeg', 'mp3').replace('quicktime', 'mov');
+}
+
+function renderMsgs(maybeMore) {
+  const it = openItem, box = $('msgs');
+  let h = '<div class="more"><button class="ghost small" id="olderBtn">Загрузить раньше</button></div>';
+  let lastDay = '', lastSender = '';
+  for (const m of chatMsgs) {
+    const dk = dayKey(m.date);
+    if (dk !== lastDay) { h += `<div class="day"><span>${dayLabel(m.date)}</span></div>`; lastDay = dk; lastSender = ''; }
+    if (m.className === 'MessageService') { h += `<div class="day"><span class="small">служебное сообщение</span></div>`; continue; }
+    const sid = m.senderId ? String(m.senderId) : '';
+    let who = '';
+    if (it.kind === 'group' && !m.out && sid !== lastSender) who = `<div class="who" style="color:${colorOf(sid)}">${esc(titleOf(m.sender))}</div>`;
+    lastSender = m.out ? 'me' : sid;
+    const q = m.replyTo && m.replyTo.replyToMsgId ? quoteOf(m.replyTo.replyToMsgId) : '';
+    const text = m.message ? '<div class="txt">' + linkify(esc(m.message)).replace(/\n/g, '<br>') + '</div>' : '';
+    const fwd = m.fwdFrom ? '<div class="fwd small">↪ Переслано</div>' : '';
+    h += `<div class="msg ${m.out ? 'out' : 'in'}${m.mentioned ? ' ment' : ''}${replyTo === m.id ? ' rt' : ''}" data-id="${m.id}">${who}${fwd}${q}${mediaHtml(m)}${text}
+      <div class="tm">${m.editDate ? 'изм. ' : ''}${hm(m.date)}${m.out ? ' ✓' : ''}</div><button class="rbtn" title="Ответить" data-reply="${m.id}">↩</button></div>`;
+  }
+  box.innerHTML = h;
+  $('olderBtn').onclick = () => loadChat(false, true);
+  $('olderBtn').parentNode.classList.toggle('hidden', !maybeMore && chatMsgs.length < 40);
+  box.querySelectorAll('[data-reply]').forEach((b) => { b.onclick = (e) => { e.stopPropagation(); replyTo = +b.dataset.reply; renderReplyBar(); markReply(); $('replyText').focus(); }; });
+  box.querySelectorAll('[data-jump]').forEach((b) => { b.onclick = () => { const t = box.querySelector('.msg[data-id="' + b.dataset.jump + '"]'); if (t) { t.scrollIntoView({ block: 'center' }); t.classList.add('flash'); setTimeout(() => t.classList.remove('flash'), 1200); } }; });
+  box.querySelectorAll('[data-media]').forEach(hydrateMedia);
+}
+const linkify = (s) => s.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
+function markReply() { $('msgs').querySelectorAll('.msg').forEach((el) => el.classList.toggle('rt', +el.dataset.id === replyTo)); }
+function renderReplyBar() {
+  keepBottom();
+  const m = replyTo && chatMsgs.find((x) => x.id === replyTo);
+  $('replyBar').classList.toggle('hidden', !replyTo);
+  $('replyBarText').innerHTML = replyTo ? ('Ответ на: <b>' + esc(m ? (m.out ? 'Вы' : titleOf(m.sender)) : '') + '</b> ' + esc(m ? preview(m) : '')) : '';
+}
+$('replyCancel').onclick = () => { replyTo = null; renderReplyBar(); markReply(); };
+
+/* загрузка медиа: не больше 2 одновременно */
+let dlActive = 0; const dlQueue = [];
+function dl(task) { return new Promise((res, rej) => { dlQueue.push({ task, res, rej }); pump(); }); }
+function pump() {
+  while (dlActive < 2 && dlQueue.length) {
+    const j = dlQueue.shift(); dlActive++;
+    j.task().then(j.res, j.rej).finally(() => { dlActive--; pump(); });
+  }
+}
+function findMsg(mk) { const id = +mk.split(':').pop(); return chatMsgs.find((m) => m.id === id); }
+async function getMedia(mk, opts) {
+  const ck = mk + (opts && opts.thumb != null ? ':t' : '');
+  if (mediaCache.has(ck)) return mediaCache.get(ck);
+  const m = findMsg(mk); const L = live[openItem.acc]; if (!m || !L) throw new Error('нет сообщения');
+  const buf = await dl(() => L.c.downloadMedia(m, opts || {}));
+  if (!buf || !buf.length) throw new Error('пусто');
+  const type = m.photo || (opts && opts.thumb != null) ? 'image/jpeg' : (m.document && m.document.mimeType) || 'application/octet-stream';
+  const r = { url: URL.createObjectURL(new Blob([buf], { type })), name: fileName(m) };
+  mediaCache.set(ck, r);
+  return r;
+}
+function saveAs(r) { const a = document.createElement('a'); a.href = r.url; a.download = r.name; document.body.appendChild(a); a.click(); a.remove(); }
+
+function hydrateMedia(el) {
+  const mk = el.dataset.media; const m = findMsg(mk); if (!m) return;
+  if (m.photo || m.sticker) {
+    const animated = m.sticker && /tgsticker|webm/.test((m.document && m.document.mimeType) || '');
+    if (animated) { el.innerHTML = '<div class="ph">стикер</div>'; return; }
+    getMedia(mk).then((r) => {
+      el.innerHTML = `<img src="${r.url}" alt="">` + (m.photo ? '<button class="save" title="Сохранить">⬇</button>' : '');
+      const img = el.querySelector('img'); img.onclick = () => openViewer(r);
+      img.onload = () => { if (stick) $('msgs').scrollTop = $('msgs').scrollHeight; };
+      const s = el.querySelector('.save'); if (s) s.onclick = (e) => { e.stopPropagation(); saveAs(r); };
+    }).catch(() => { el.innerHTML = '<div class="ph">не удалось загрузить</div>'; });
+    return;
+  }
+  if (m.voice || m.audio) {
+    el.querySelector('button').onclick = async () => {
+      el.querySelector('button').textContent = '…';
+      try { const r = await getMedia(mk); el.innerHTML = `<audio controls autoplay src="${r.url}"></audio><button class="ghost small" title="Сохранить">⬇</button>`; el.querySelector('button').onclick = () => saveAs(r); }
+      catch (e) { el.querySelector('button').textContent = '!'; }
+    };
+    return;
+  }
+  if (m.video || m.gif) {
+    getMedia(mk, { thumb: 0 }).then((t) => { const ph = el.querySelector('.ph'); if (ph) { ph.style.backgroundImage = `url(${t.url})`; ph.classList.add('thumb'); } }).catch(() => {});
+    el.querySelector('button').onclick = async () => {
+      el.querySelector('button').textContent = 'Загружаю…';
+      try { const r = await getMedia(mk); el.innerHTML = `<video controls autoplay ${m.gif ? 'loop muted' : ''} src="${r.url}"></video><button class="save" title="Сохранить">⬇</button>`; el.querySelector('.save').onclick = () => saveAs(r); }
+      catch (e) { el.querySelector('button').textContent = 'Ошибка'; }
+    };
+    return;
+  }
+  if (m.document) {
+    const b = el.querySelector('[data-save]');
+    b.onclick = async () => { b.textContent = 'Загружаю…'; try { saveAs(await getMedia(mk)); b.textContent = 'Скачать'; } catch (e) { b.textContent = 'Ошибка'; } };
+  }
+}
+function openViewer(r) {
+  $('viewer').classList.remove('hidden');
+  $('viewerImg').src = r.url;
+  $('viewerSave').onclick = (e) => { e.stopPropagation(); saveAs(r); };
+}
+$('viewer').onclick = () => $('viewer').classList.add('hidden');
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('viewer').classList.add('hidden'); });
+
+/* ---------------- вложения и голосовые ---------------- */
+let pending = [];   // File[]
+function addFiles(list) { for (const f of list) if (f && f.size) pending.push(f); renderPending(); }
+function keepBottom() { if (stick) requestAnimationFrame(() => { $('msgs').scrollTop = $('msgs').scrollHeight; }); }
+function renderPending() {
+  keepBottom();
+  $('pending').classList.toggle('hidden', !pending.length);
+  $('pending').innerHTML = pending.map((f, i) => {
+    const img = /^image\//.test(f.type) ? `<img src="${URL.createObjectURL(f)}">` : '<span class="fi">📄</span>';
+    return `<span class="pf">${img}<span class="small">${esc(f.name)}<br><span class="mute">${size(f.size)}</span></span><a href="#" data-rm="${i}">✕</a></span>`;
+  }).join('');
+  $('pending').querySelectorAll('[data-rm]').forEach((a) => { a.onclick = (e) => { e.preventDefault(); pending.splice(+a.dataset.rm, 1); renderPending(); }; });
+}
+$('attachBtn').onclick = () => $('fileInput').click();
+$('fileInput').onchange = () => { addFiles($('fileInput').files); $('fileInput').value = ''; };
+$('replyText').addEventListener('paste', (e) => {
+  const files = [...(e.clipboardData && e.clipboardData.files || [])];
+  if (files.length) { e.preventDefault(); addFiles(files.map((f, i) => (f.name && f.name !== 'image.png') ? f : new File([f], 'screenshot_' + Date.now() + '_' + i + '.png', { type: f.type }))); }
+});
+const cp = $('chatPane');
+cp.addEventListener('dragover', (e) => { e.preventDefault(); cp.classList.add('drop'); });
+cp.addEventListener('dragleave', (e) => { if (e.target === cp) cp.classList.remove('drop'); });
+cp.addEventListener('drop', (e) => { e.preventDefault(); cp.classList.remove('drop'); addFiles(e.dataTransfer.files); });
+
+let rec = null, recStart = 0, recTimer = null, recCancel = false;
+$('micBtn').onclick = async () => {
+  if (rec) return;
+  try {
+    rec = new Recorder({ encoderPath: 'encoderWorker.min.js', encoderApplication: 2048, numberOfChannels: 1, encoderSampleRate: 48000, streamPages: false });
+    recCancel = false;
+    rec.ondataavailable = (arr) => {
+      const secs = Math.max(1, Math.round((Date.now() - recStart) / 1000));
+      const r = rec; rec = null; try { r.close(); } catch (e) {}
+      if (recCancel) return;
+      sendVoice(new File([arr], 'voice.ogg', { type: 'audio/ogg' }), secs);
+    };
+    await rec.start();
+    recStart = Date.now();
+    $('recBar').classList.remove('hidden'); $('composer').classList.add('hidden');
+    recTimer = setInterval(() => { const s = Math.round((Date.now() - recStart) / 1000); $('recTime').textContent = Math.floor(s / 60) + ':' + pad(s % 60); }, 250);
+  } catch (e) { rec = null; alert('Нет доступа к микрофону. Разрешите его в браузере (значок слева от адреса).'); }
+};
+function stopRec(cancel) {
+  recCancel = cancel; clearInterval(recTimer); $('recTime').textContent = '0:00';
+  $('recBar').classList.add('hidden'); $('composer').classList.remove('hidden');
+  if (rec) rec.stop();
+}
+$('recSend').onclick = () => stopRec(false);
+$('recCancel').onclick = () => stopRec(true);
+
+function progress(p) { $('upProgress').classList.toggle('hidden', p == null); if (p != null) $('upProgress').textContent = 'Отправка… ' + Math.round(p * 100) + '%'; }
+
+async function afterSent(it) {
+  const req = queue[it.k] || null;
+  resolve(it.k);
+  if (req) logReply(req).catch(() => {});
+  replyTo = null; renderReplyBar();
+  renderQueue(); loadChat(true);
+}
+
+async function sendVoice(file, secs) {
+  const it = openItem; const L = it && live[it.acc]; if (!L) return;
+  progress(0);
+  try {
+    await L.c.sendFile(it.entity, {
+      file, voiceNote: true, replyTo: replyTo || undefined, progressCallback: progress,
+      attributes: [new Api.DocumentAttributeAudio({ voice: true, duration: secs })],
+    });
+    await afterSent(it);
+  } catch (e) { alert(friendly(e)); }
+  progress(null);
 }
 
 async function send() {
   const it = openItem; if (!it) return;
-  const text = $('replyText').value.trim(); if (!text) return;
+  const text = $('replyText').value.trim();
+  if (!text && !pending.length) return;
   const L = live[it.acc]; if (!L) return alert('Аккаунт Telegram не подключён на этом компьютере.');
   $('sendBtn').disabled = true;
   try {
-    await L.c.sendMessage(it.entity, { message: text, replyTo: replyTo || undefined });
+    if (pending.length) {
+      const files = pending.slice();
+      for (let i = 0; i < files.length; i++) {
+        progress(0);
+        await L.c.sendFile(it.entity, { file: files[i], caption: i === files.length - 1 ? text : '', replyTo: replyTo || undefined, progressCallback: progress, workers: 2 });
+      }
+      pending = []; renderPending();
+    } else {
+      await L.c.sendMessage(it.entity, { message: text, replyTo: replyTo || undefined });
+    }
     $('replyText').value = '';
-    const wasOpen = !!queue[it.k];
-    const req = wasOpen ? queue[it.k] : null;
-    resolve(it.k);
-    if (req) logReply(req).catch(() => {});
-    renderQueue(); loadChat();
+    await afterSent(it);
   } catch (e) { alert(friendly(e)); }
+  progress(null);
   $('sendBtn').disabled = false;
 }
 $('sendBtn').onclick = send;
 $('replyText').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };
+
 
 async function logReply(req) {
   const cl = claims[req.k];
@@ -528,4 +798,9 @@ function renderReport(rows) {
     return statRow(esc(n) + '<div class="mute small">' + esc(who) + '</div>', stats(sh[n]));
   }).join('') + '</table>';
   $('report').innerHTML = h;
+}
+
+/* тестовый доступ только при локальной проверке */
+if (location.hostname === '127.0.0.1' && /[?&]test/.test(location.search)) {
+  window.__t = { queue, live, setMe: (m) => { me = m; show('scrApp'); tab('queue'); }, openChat, renderQueue, saved: (a) => { saved = a; } };
 }

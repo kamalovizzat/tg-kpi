@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Рабочий Telegram</title>
+<title>Диспетчер</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%23f97316%22/%3E%3Ctext x=%2216%22 y=%2222%22 font-size=%2216%22 text-anchor=%22middle%22 fill=%22white%22 font-family=%22Arial%22 font-weight=%22bold%22%3EД%3C/text%3E%3C/svg%3E">
 <style>
   :root{--bg:#f4f5f7;--card:#fff;--ink:#1d2330;--mute:#6b7280;--line:#e3e6eb;--acc:#2f6fdb;--warn:#c2410c;--ok:#15803d;--yel:#fff4d6;--red:#fde2e1;--out:#dcf0ff;--in:#fff}
   @media (prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1d2128;--ink:#e8eaee;--mute:#9aa3b1;--line:#2d333d;--acc:#6a9cf0;--warn:#f08a5d;--ok:#5cc98a;--yel:#3b3217;--red:#45201f;--out:#1f3550;--in:#252a33}}
@@ -18,7 +19,7 @@
   a{color:var(--acc)}
   .hidden{display:none!important}
   .mute{color:var(--mute)} .warn{color:var(--warn)} .ok{color:var(--ok)} .small{font-size:12px}
-  .note{min-height:1.4em;margin:8px 0}
+  .note{margin:8px 0}.note:empty{margin:0}
   .pad{max-width:900px;margin:0 auto;padding:24px 16px}
   .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
   .login{max-width:380px;margin:8vh auto}
@@ -71,6 +72,68 @@
   .reply textarea{flex:1;resize:none;height:62px}
   #chatEmpty{margin:auto;color:var(--mute)}
   .scroll{overflow:auto;height:calc(100vh - 52px)}
+
+  /* чат в стиле Telegram */
+  .seg{display:flex;background:var(--bg);border-radius:8px;padding:2px}
+  .seg button{flex:1;background:transparent;color:var(--mute);padding:5px}
+  .seg button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+  .f{display:flex;gap:4px}
+  #allList{overflow:auto;flex:1}
+  .ava{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;min-width:34px;border-radius:50%;color:#fff;font-size:13px;font-weight:600;margin-right:4px}
+  .qt{align-items:center}
+  #chatPane{display:flex;flex-direction:column;height:100%;position:relative}
+  #chatPane.drop .dropHint{display:flex}
+  .dropHint{display:none;position:absolute;inset:0;background:rgba(47,111,219,.12);border:3px dashed var(--acc);align-items:center;justify-content:center;font-size:20px;color:var(--acc);pointer-events:none}
+  #msgs{background:#d9e3c9;background-image:radial-gradient(rgba(255,255,255,.25) 1px,transparent 1px);background-size:18px 18px;gap:3px;padding:14px 8%}
+  @media (prefers-color-scheme:dark){#msgs{background:#0f1419}}
+  .msg{position:relative;max-width:min(520px,75%);padding:6px 9px 4px;border-radius:12px;border:0;box-shadow:0 1px 1px rgba(0,0,0,.12)}
+  .msg.in{border-bottom-left-radius:4px;align-self:flex-start} .msg.out{border-bottom-right-radius:4px;background:#e1fec6}
+  @media (prefers-color-scheme:dark){.msg.out{background:#2b5278}.msg.in{background:#182533}}
+  .msg.ment{box-shadow:0 0 0 2px var(--acc)}
+  .msg.rt{box-shadow:0 0 0 2px #f59e0b}
+  .msg.flash{animation:fl 1.2s}
+  @keyframes fl{0%{box-shadow:0 0 0 4px #f59e0b}100%{box-shadow:0 1px 1px rgba(0,0,0,.12)}}
+  .msg .tm{float:right;margin:4px 0 0 10px;font-size:11px;color:var(--mute)}
+  .msg .txt{white-space:normal}
+  .msg .rbtn{position:absolute;top:2px;right:-30px;background:var(--card);color:var(--mute);border-radius:50%;width:24px;height:24px;padding:0;font-size:13px;display:none}
+  .msg.out .rbtn{right:auto;left:-30px}
+  .msg:hover .rbtn{display:block}
+  .quote{border-left:3px solid var(--acc);padding:2px 8px;margin:2px 0 4px;background:rgba(47,111,219,.08);border-radius:4px;font-size:13px;cursor:pointer;max-height:48px;overflow:hidden}
+  .quote div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--mute)}
+  .fwd{color:var(--acc)}
+  .day{text-align:center;margin:8px 0}
+  .day span{background:rgba(0,0,0,.25);color:#fff;border-radius:999px;padding:2px 10px;font-size:13px}
+  .more{text-align:center}
+  .media{margin:2px 0;position:relative}
+  .media img{max-width:100%;max-height:340px;border-radius:8px;display:block;cursor:zoom-in}
+  .media.sticker img{max-width:160px;cursor:default}
+  .media video{max-width:100%;max-height:340px;border-radius:8px}
+  .media .ph{min-width:200px;min-height:80px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:var(--mute);background:rgba(0,0,0,.05);border-radius:8px;background-size:cover;background-position:center}
+  .media .ph.thumb{min-height:180px;color:#fff;text-shadow:0 1px 3px #000}
+  .media .save{position:absolute;top:6px;right:6px;background:rgba(0,0,0,.5);border-radius:50%;width:30px;height:30px;padding:0}
+  .media.audio{display:flex;align-items:center;gap:8px}
+  .media audio{height:36px;max-width:260px}
+  .round{border-radius:50%;width:36px;height:36px;padding:0}
+  .media.doc{display:flex;align-items:center;gap:10px}
+  .fi{font-size:26px}
+  .bottom{background:var(--card);border-top:1px solid var(--line)}
+  .bottom .reply{border-top:0;align-items:flex-end}
+  #replyBar{display:flex;gap:8px;padding:6px 14px 0;font-size:13px;border-left:3px solid var(--acc);margin:6px 14px 0}
+  #replyBar span{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  #pending{display:flex;flex-wrap:wrap;gap:8px;padding:8px 14px 0}
+  .pf{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+  .pf img{width:40px;height:40px;object-fit:cover;border-radius:4px}
+  #upProgress{padding:4px 14px 0}
+  button.icon{background:transparent;color:var(--ink);font-size:20px;padding:4px 6px}
+  .reply textarea{height:auto;min-height:40px;max-height:160px}
+  .recdot{width:10px;height:10px;border-radius:50%;background:#e53935;animation:bl 1s infinite;align-self:center}
+  #recBar{align-items:center}
+  @keyframes bl{50%{opacity:.2}}
+  #viewer{position:fixed;inset:0;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;z-index:50}
+  #viewer img{max-width:92vw;max-height:88vh}
+  #viewer button{position:absolute;top:16px;right:16px}
+  .pad{padding:16px}
+  .logo{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:7px;background:#f97316;color:#fff;font-size:15px;margin-right:6px;vertical-align:middle}
 </style>
 </head>
 <body>
@@ -78,7 +141,7 @@
 <!-- Вход -->
 <div id="scrLogin" class="hidden">
   <div class="login card">
-    <h2 style="margin-top:0">Вход в рабочий Telegram</h2>
+    <h2 style="margin-top:0"><span class="logo">Д</span> Диспетчер</h2>
     <label>Логин<input id="loginName" autocomplete="username"></label>
     <label>Пароль<input id="loginPw" type="password" autocomplete="current-password"></label>
     <button id="loginBtn">Войти</button>
@@ -98,7 +161,7 @@
 <!-- Приложение -->
 <div id="scrApp" class="hidden">
   <header>
-    <b>Рабочий Telegram</b>
+    <b class="brand"><span class="logo">Д</span>Диспетчер</b>
     <div class="tabs">
       <button data-tab="queue">Очередь <span id="qCount" class="pill">0</span></button>
       <button data-tab="tg">Telegram</button>
@@ -115,16 +178,21 @@
   <div id="tab_queue">
     <div class="ql">
       <div class="qh">
-        <div class="row" style="justify-content:space-between;align-items:center"><b>Ждут ответа</b><a href="#" id="rescan" class="small">обновить</a></div>
-        <div class="f"><button data-f="all" class="on">Все</button><button data-f="free">Свободные</button><button data-f="mine">Мои</button></div>
+        <div class="seg"><button data-mode="queue" class="on">Очередь</button><button data-mode="all">Все чаты</button></div>
+        <div id="queueBox">
+          <div class="row" style="justify-content:space-between;align-items:center;margin-top:8px"><span class="f"><button data-f="all" class="on">Все</button><button data-f="free">Свободные</button><button data-f="mine">Мои</button></span><a href="#" id="rescan" class="small">обновить</a></div>
+        </div>
+        <div id="allBox" class="hidden"><input id="chatSearch" placeholder="Поиск по имени" style="width:100%;margin-top:8px"></div>
         <div id="qMsg" class="note small mute"></div>
       </div>
       <div id="queueList"></div>
+      <div id="allList" class="hidden"></div>
     </div>
     <div class="cp">
-      <div id="chatEmpty">Выберите запрос слева</div>
-      <div id="chatPane" class="hidden" style="display:flex;flex-direction:column;height:100%">
+      <div id="chatEmpty">Выберите чат слева</div>
+      <div id="chatPane" class="hidden">
         <div class="ch">
+          <span id="chatAva"></span>
           <div class="t"><b id="chatTitle"></b><div id="chatSub" class="small mute"></div></div>
           <span id="claimInfo" class="small"></span>
           <button id="claimBtn">Взял в работу</button>
@@ -132,13 +200,24 @@
           <button id="doneBtn" class="ghost">Закрыть без ответа</button>
         </div>
         <div id="msgs"></div>
-        <div class="reply">
-          <textarea id="replyText" placeholder="Ответ… (Enter отправить, Shift+Enter новая строка)"></textarea>
-          <button id="sendBtn">Отправить</button>
+        <div class="bottom">
+          <div id="replyBar" class="hidden"><span id="replyBarText"></span><a href="#" id="replyCancel">✕</a></div>
+          <div id="pending" class="hidden"></div>
+          <div id="upProgress" class="hidden small mute"></div>
+          <div id="composer" class="reply">
+            <button class="icon" id="attachBtn" title="Прикрепить фото или файл">📎</button>
+            <input type="file" id="fileInput" multiple class="hidden">
+            <textarea id="replyText" rows="1" placeholder="Сообщение… (Enter отправить, Shift+Enter новая строка, можно вставить скриншот)"></textarea>
+            <button class="icon" id="micBtn" title="Записать голосовое">🎤</button>
+            <button id="sendBtn">Отправить</button>
+          </div>
+          <div id="recBar" class="reply hidden"><span class="recdot"></span><b id="recTime">0:00</b><span class="mute">Идёт запись голосового…</span><span style="flex:1"></span><button class="ghost" id="recCancel">Отмена</button><button id="recSend">Отправить</button></div>
         </div>
+        <div class="dropHint">Отпустите, чтобы прикрепить</div>
       </div>
     </div>
   </div>
+  <div id="viewer" class="hidden"><img id="viewerImg" alt=""><button id="viewerSave">⬇ Сохранить</button></div>
 
   <div id="tab_tg" class="hidden scroll"><div class="pad">
     <div class="card">

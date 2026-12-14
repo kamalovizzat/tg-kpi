@@ -7,7 +7,7 @@ import Recorder from 'opus-recorder';
 import bigInt from 'big-integer';
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut, updatePassword } from 'firebase/auth';
-import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, onSnapshot, query, where, getDocs } from 'firebase/firestore';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, onSnapshot, query, where, getDocs } from 'firebase/firestore';
 
 /* ---------------- утилиты ---------------- */
 const $ = (id) => document.getElementById(id);
@@ -17,7 +17,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
 const DOMAIN = '@tg-kpi.app';
-const VERSION = '2026-12-14.11';
+const VERSION = '2026-12-14.12';
 const loginToEmail = (l) => l.trim().toLowerCase().replace(/\s+/g, '') + DOMAIN;
 const nowSec = () => Math.floor(Date.now() / 1000);
 const pad = (n) => (n < 10 ? '0' : '') + n;
@@ -69,7 +69,12 @@ if (!cfg || !cfg.apiKey || /ВСТАВЬТЕ/.test(cfg.apiKey)) {
 }
 const fb = initializeApp(cfg);
 const auth = getAuth(fb);
-const db = getFirestore(fb);
+// Локальный кэш: после перезагрузки страницы база отдаёт только изменения, а не всё заново (экономит чтения)
+let db;
+try { db = initializeFirestore(fb, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }); }
+catch (e) { db = getFirestore(fb); }
+let dbReads = 0;
+const countReads = (snap) => { try { dbReads += snap.metadata.fromCache ? 0 : snap.docChanges().length; } catch (e) {} };
 
 let me = null;          // {uid, name, login, role}
 let employees = {};     // uid -> данные
@@ -134,24 +139,24 @@ function startApp() {
   $('verLbl').textContent = 'v' + VERSION.split('.').pop();
   $('adminTab').classList.toggle('hidden', me.role !== 'admin');
   tick();
-  unsub.push(onSnapshot(collection(db, 'employees'), (s) => {
-    employees = {}; s.forEach((d) => { employees[d.id] = d.data(); });
-    if (me.role === 'admin') renderEmployees();
+  if (me.role === 'admin') unsub.push(onSnapshot(collection(db, 'employees'), (s) => {   // список сотрудников нужен только руководителю
+    countReads(s); employees = {}; s.forEach((d) => { employees[d.id] = d.data(); });
+    renderEmployees();
   }, () => {}));
   unsub.push(onSnapshot(doc(db, 'config', 'telegram'), (s) => {
     tgApi = s.exists() ? s.data() : null;
     renderTg();
     if (tgApi) connectAll();
   }, (e) => note('tgMsg', friendly(e), true)));
-  unsub.push(onSnapshot(query(collection(db, 'calls'), where('at', '>=', Date.now() - 3600e3)), (s) => {
-    calls = {}; s.forEach((d) => { calls[d.id] = d.data(); });
+  unsub.push(onSnapshot(query(collection(db, 'calls'), where('at', '>=', Date.now() - 15 * 60e3)), (s) => {
+    countReads(s); calls = {}; s.forEach((d) => { calls[d.id] = d.data(); });
     for (const id of Object.keys(ringing)) if (calls[id] && (calls[id].takenBy || calls[id].state === 'answered' || calls[id].state === 'missed')) delete ringing[id];
     ring(Object.keys(ringing).length > 0);
     renderCalls();
   }, () => {}));
   try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch (e) {}
   unsub.push(onSnapshot(collection(db, 'claims'), (s) => {
-    claims = {}; s.forEach((d) => { claims[d.id] = d.data(); });
+    countReads(s); claims = {}; s.forEach((d) => { claims[d.id] = d.data(); });
     renderQueue(); renderChatHead();
   }, () => {}));
   if (me.role === 'admin') {
@@ -306,7 +311,7 @@ const ringing = {};      // id -> {acc, caller, at}
 const diag = { updates: 0, last: [], calls: {} };
 function diagRender() {
   const el = $('diag'); if (!el) return;
-  el.innerHTML = 'Версия: ' + VERSION + '<br>Обновлений от Telegram: <b>' + diag.updates + '</b>' +
+  el.innerHTML = 'Версия: ' + VERSION + ' · чтений из базы за сеанс: ' + dbReads + '<br>Обновлений от Telegram: <b>' + diag.updates + '</b>' +
     '<br>Приём звонков: ' + (Object.entries(diag.calls).map(([a, v]) => esc((live[a] && live[a].name) || a) + ' — ' + esc(v)).join(', ') || '—') +
     '<br>Последние: <span class="mute">' + diag.last.map(esc).join(', ') + '</span>';
 }
@@ -324,7 +329,6 @@ async function onRaw(accId, u) {
         caller = titleOf(ent || await Promise.race([live[accId].c.getEntity(pc.adminId), sleep(3000).then(() => null)]));
       } catch (e) {}
       ringing[id] = { acc: accId, caller, callerId: String(pc.adminId), at: Date.now() };
-      setDoc(doc(db, 'calls', id), { acc: accId, accName: live[accId].name, caller, callerId: String(pc.adminId), at: Date.now(), state: 'ringing' }, { merge: true }).catch(() => {});
       ring(true); notify('📞 Звонок: ' + caller, 'на аккаунт ' + live[accId].name);
       renderCalls();
     } else if (pc.className === 'PhoneCallDiscarded' || pc.className === 'PhoneCall' || pc.className === 'PhoneCallAccepted') {
@@ -339,6 +343,8 @@ async function onRaw(accId, u) {
     const missed = !a.duration;
     let caller = '';
     try { caller = titleOf(await live[accId].c.getEntity(m.peerId)); } catch (e) {}
+    await sleep(Math.random() * 4000);   // пишет один компьютер, остальные видят, что уже записано
+    if (calls[id] && (calls[id].state === 'answered' || calls[id].state === 'missed')) { delete ringing[id]; ring(Object.keys(ringing).length > 0); renderCalls(); return; }
     setDoc(doc(db, 'calls', id), { acc: accId, accName: live[accId].name, caller: caller || (ringing[id] && ringing[id].caller) || '', at: m.date * 1000, endAt: Date.now(), duration: a.duration || 0, state: missed ? 'missed' : 'answered', shiftKey: (() => { const sh = shiftOf(m.date * 1000); return sh.day + '_' + sh.name; })(), shiftDay: shiftOf(m.date * 1000).day }, { merge: true }).catch(() => {});
     delete ringing[id]; ring(Object.keys(ringing).length > 0); renderCalls();
     if (missed) toast('📞 Пропущенный звонок: ' + (caller || 'неизвестный') + ' (' + live[accId].name + ')');
@@ -378,7 +384,7 @@ function renderCalls() {
   $('callBox').querySelectorAll('[data-take]').forEach((b) => {
     b.onclick = async () => {
       const id = b.dataset.take, r = ringing[id]; const now = Date.now();
-      setDoc(doc(db, 'calls', id), { takenBy: me.name, takenUid: me.uid, takenAt: now }, { merge: true }).catch((e) => alert(friendly(e)));
+      setDoc(doc(db, 'calls', id), { takenBy: me.name, takenUid: me.uid, takenAt: now, ...(r ? { acc: r.acc, accName: (live[r.acc] && live[r.acc].name) || '', caller: r.caller, callerId: r.callerId, at: r.at, state: 'taken' } : {}) }, { merge: true }).catch((e) => alert(friendly(e)));
       delete ringing[id]; ring(Object.keys(ringing).length > 0); renderCalls();
       if (!r || !r.callerId) return;
       // звонок становится задачей «в работе» у этого сотрудника, как запрос в чате
@@ -549,7 +555,7 @@ function watchMine() {
   if (myUnsub) myUnsub();
   myTasks = [];
   myUnsub = onSnapshot(query(collection(db, 'replies'), where('uid', '==', me.uid), where('doneShift', '==', sk)), (snap) => {
-    myTasks = []; snap.forEach((d) => myTasks.push({ id: d.id, ...d.data() }));
+    countReads(snap); myTasks = []; snap.forEach((d) => myTasks.push({ id: d.id, ...d.data() }));
     renderMine();
   }, (e) => note('qMsg', friendly(e), true));
 }

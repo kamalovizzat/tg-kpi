@@ -259,6 +259,7 @@ async function attach(acc, c) {
   c.addEventHandler((ev) => onNewMessage(acc.id, ev).catch(() => {}), new NewMessage({}));
   c.addEventHandler((u) => onRaw(acc.id, u).catch(() => {}), new Raw({}));
   enableCalls(c).catch(() => {});
+  setTimeout(() => poll(acc.id), 20000);
   scan(acc.id).catch((e) => note('tgMsg', friendly(e), true));
 }
 
@@ -343,6 +344,40 @@ const key = (acc, chat) => acc + '_' + chat;
 const isTrivial = (m) => !!m.sticker || (!m.media && TRIVIAL.test(m.message || ''));
 const titleOf = (e) => (e && (e.title || [e.firstName, e.lastName].filter(Boolean).join(' ') || e.username)) || 'Без имени';
 
+// Запасной вариант: каждые 15 секунд сверяем последние чаты, если Telegram не прислал обновление
+const lastTop = {};   // key -> id последнего сообщения
+async function poll(accId) {
+  const L = live[accId]; if (!L) return;
+  try {
+    for await (const d of L.c.iterDialogs({ limit: 40 })) {
+      const m = d.message, e = d.entity; if (!m || !e) continue;
+      const k = key(accId, String(d.id));
+      const prev = lastTop[k]; lastTop[k] = m.id;
+      if (prev === undefined || prev >= m.id) continue;   // ничего нового
+      if (d.isUser) {
+        if (e.bot || e.self || String(e.id) === '777000') continue;
+        if (m.out) resolve(k);
+        else if (!isTrivial(m)) {
+          if (!queue[k]) {
+            // найти первое сообщение после нашего последнего ответа
+            const msgs = await L.c.getMessages(e, { limit: 20 });
+            let first = null, last = null, cnt = 0;
+            for (const x of msgs) { if (x.out) break; if (x.className !== 'Message' || isTrivial(x)) continue; first = x; cnt++; if (!last) last = x; }
+            if (first) upsert(accId, String(d.id), e, 'private', first, last, cnt);
+          } else upsert(accId, String(d.id), e, 'private', m, m, 1);
+        }
+      } else if (d.isGroup) {
+        if (m.out) resolve(k);
+        else if (m.mentioned) upsert(accId, String(d.id), e, 'group', m, m, 1);
+      }
+      if (current === k) loadChat();
+    }
+    renderQueue(); renderChatHead();
+  } catch (e) {
+    if (/FLOOD/.test((e && e.errorMessage) || '')) await sleep(((e.seconds || 10) + 1) * 1000);
+  }
+  setTimeout(() => poll(accId), 15000);
+}
 async function scan(accId) {
   const L = live[accId]; if (!L) return;
   note('qMsg', 'Загружаю чаты «' + esc(L.name) + '»…');
@@ -402,6 +437,7 @@ async function onNewMessage(accId, ev) {
   const m = ev.message; if (!m || m.className !== 'Message') return;
   const chatId = String(m.chatId);
   const k = key(accId, chatId);
+  if (!(lastTop[k] >= m.id)) lastTop[k] = m.id;
   if (ev.isPrivate) {
     if (m.out) { if (queue[k]) resolve(k); }
     else {

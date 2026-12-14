@@ -135,7 +135,8 @@ function startApp() {
   }, (e) => note('tgMsg', friendly(e), true)));
   unsub.push(onSnapshot(query(collection(db, 'calls'), where('at', '>=', Date.now() - 3600e3)), (s) => {
     calls = {}; s.forEach((d) => { calls[d.id] = d.data(); });
-    for (const id of Object.keys(ringing)) if (calls[id] && calls[id].takenUid === me.uid) ring(false);
+    for (const id of Object.keys(ringing)) if (calls[id] && (calls[id].takenBy || calls[id].state === 'answered' || calls[id].state === 'missed')) delete ringing[id];
+    ring(Object.keys(ringing).length > 0);
     renderCalls();
   }, () => {}));
   try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch (e) {}
@@ -257,11 +258,19 @@ async function attach(acc, c) {
   renderTg();
   c.addEventHandler((ev) => onNewMessage(acc.id, ev).catch(() => {}), new NewMessage({}));
   c.addEventHandler((u) => onRaw(acc.id, u).catch(() => {}), new Raw({}));
+  enableCalls(c).catch(() => {});
   scan(acc.id).catch((e) => note('tgMsg', friendly(e), true));
 }
 
 /* ---------------- звонки ---------------- */
 // Браузер не может принять звонок Telegram: программа только оповещает, отмечает, кто взял трубку на телефоне, и считает.
+// Telegram по умолчанию может не присылать звонки на сторонние программы: включаем для этого входа
+async function enableCalls(c) {
+  const r = await c.invoke(new Api.account.GetAuthorizations());
+  const cur = (r.authorizations || []).find((a) => a.current);
+  if (cur && cur.callRequestsDisabled) await c.invoke(new Api.account.ChangeAuthorizationSettings({ hash: cur.hash, callRequestsDisabled: false }));
+  try { await c.invoke(new Api.updates.GetState()); } catch (e) {}
+}
 let calls = {};          // id -> документ calls/{id}
 const ringing = {};      // id -> {acc, caller, at}
 async function onRaw(accId, u) {
@@ -314,13 +323,13 @@ function renderCalls() {
   $('callBox').classList.toggle('hidden', !ids.length);
   $('callBox').innerHTML = ids.map((id) => {
     const r = ringing[id], d = calls[id] || {};
-    const taker = d.takenBy ? (d.takenUid === me.uid ? '✅ Вы берёте трубку на телефоне' : '✅ Берёт: <b>' + esc(d.takenBy) + '</b>') : '<button data-take="' + esc(id) + '">Я беру</button>';
+    const taker = '<button data-take="' + esc(id) + '">✔ Беру</button>';
     return `<div class="call"><span class="callico">📞</span><div><b>Звонит ${esc(r.caller)}</b><div class="small">на аккаунт ${esc((live[r.acc] && live[r.acc].name) || '')} · ответьте с телефона</div></div><div class="sp"></div>${taker}</div>`;
   }).join('');
   $('callBox').querySelectorAll('[data-take]').forEach((b) => {
     b.onclick = () => {
       setDoc(doc(db, 'calls', b.dataset.take), { takenBy: me.name, takenUid: me.uid, takenAt: Date.now() }, { merge: true }).catch((e) => alert(friendly(e)));
-      ring(false);
+      delete ringing[b.dataset.take]; ring(Object.keys(ringing).length > 0); renderCalls();
     };
   });
 }

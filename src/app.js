@@ -17,7 +17,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
 const DOMAIN = '@tg-kpi.app';
-const VERSION = '2026-12-14.6';
+const VERSION = '2026-12-14.7';
 const loginToEmail = (l) => l.trim().toLowerCase().replace(/\s+/g, '') + DOMAIN;
 const nowSec = () => Math.floor(Date.now() / 1000);
 const pad = (n) => (n < 10 ? '0' : '') + n;
@@ -262,7 +262,7 @@ async function attach(acc, c) {
   c.addEventHandler((u) => onRaw(acc.id, u).catch(() => {}), new Raw({}));
   enableCalls(c).catch((e) => { diag.calls[acc.id] = 'ошибка: ' + ((e && e.errorMessage) || e); diagRender(); });
   setTimeout(() => poll(acc.id), 20000);
-  scan(acc.id).catch((e) => note('tgMsg', friendly(e), true));
+  scan(acc.id).catch((e) => note('tgMsg', friendly(e), true)).then(() => loadGroups(acc.id));
 }
 
 /* ---------------- звонки ---------------- */
@@ -404,6 +404,9 @@ async function poll(accId) {
           } else upsert(accId, String(d.id), e, 'private', m, m, 1);
         }
       } else if (d.isGroup) {
+        if (groups[k]) { groups[k].date = m.date; groups[k].preview = groupPreview(m); groups[k].unread = d.unreadCount || 0; groups[k].ment = d.unreadMentionsCount || 0; }
+        else if (groupsLoaded) groups[k] = { k, acc: accId, chatId: String(d.id), entity: e, kind: 'group', title: titleOf(e), date: m.date, preview: groupPreview(m), unread: d.unreadCount || 0, ment: d.unreadMentionsCount || 0 };
+        renderGroups();
         if (m.out) resolve(k);
         else if (m.mentioned) upsert(accId, String(d.id), e, 'group', m, m, 1);
       }
@@ -484,6 +487,7 @@ async function onNewMessage(accId, ev) {
       upsert(accId, chatId, chat, 'private', m, m, 1);
     }
   } else if (ev.isGroup) {
+    touchGroup(accId, chatId, groups[k] ? null : await m.getChat(), m);
     if (m.out) { if (queue[k]) resolve(k); }
     else if (m.mentioned) { upsert(accId, chatId, await m.getChat(), 'group', m, m, 1); }
   } else return;
@@ -574,6 +578,46 @@ function renderMine() {
 }
 $('rescan').onclick = () => { for (const k of Object.keys(queue)) delete queue[k]; renderQueue(); Object.keys(live).forEach((a) => scan(a)); };
 
+/* ---------------- группы: всегда в списке, только для чтения информации ---------------- */
+let groups = {};      // key -> {k, acc, chatId, entity, title, date, preview, unread, ment}
+let groupsLoaded = false;
+const groupsDone = new Set();
+async function loadGroups(only) {
+  groupsLoaded = true;
+  if (!Object.keys(groups).length) $('groupList').innerHTML = '<div class="empty">Загружаю группы…</div>';
+  for (const accId of (only ? [only] : Object.keys(live))) {
+    if (groupsDone.has(accId)) continue; groupsDone.add(accId);
+    try {
+      for await (const d of live[accId].c.iterDialogs({ limit: 500 })) {
+        if (!d.isGroup || !d.entity) continue;
+        const k = key(accId, String(d.id));
+        groups[k] = { k, acc: accId, chatId: String(d.id), entity: d.entity, kind: 'group', title: titleOf(d.entity), date: d.date || 0, preview: d.message ? groupPreview(d.message) : '', unread: d.unreadCount || 0, ment: d.unreadMentionsCount || 0 };
+      }
+    } catch (e) { note('qMsg', friendly(e), true); }
+  }
+  renderGroups();
+}
+function groupPreview(m) { const who = m.out ? 'Вы' : (m.sender ? titleOf(m.sender) : ''); return (who ? who + ': ' : '') + preview(m); }
+function touchGroup(accId, chatId, entity, m) {
+  const k = key(accId, chatId); let g = groups[k];
+  if (!g) { if (!entity) return; g = groups[k] = { k, acc: accId, chatId, entity, kind: 'group', title: titleOf(entity), unread: 0, ment: 0 }; }
+  g.date = m.date; g.preview = groupPreview(m);
+  if (!m.out && current !== k) { g.unread++; if (m.mentioned) g.ment++; }
+  if (m.out) { g.unread = 0; g.ment = 0; }
+  renderGroups();
+}
+function renderGroups() {
+  const total = Object.values(groups).reduce((a, g) => a + (g.unread ? 1 : 0), 0);
+  $('groupCount').textContent = total || '';
+  if (mode !== 'groups') return;
+  const q = $('groupSearch').value.trim().toLowerCase();
+  const list = Object.values(groups).filter((g) => !q || g.title.toLowerCase().includes(q)).sort((a, b) => b.date - a.date);
+  $('groupList').innerHTML = list.length ? list.map((g) => `<div class="qi ${current === g.k ? 'sel' : ''}" data-k="${esc(g.k)}">
+      <div class="qt">${avatar(g.title, g.chatId)}<b>${esc(g.title)}</b><span class="wait mute">${g.date ? dayTime(g.date) : ''}</span></div>
+      <div class="qp">${g.ment ? '<span class="cnt at">@</span>' : ''}${g.unread ? '<span class="cnt gray">' + g.unread + '</span>' : ''}${esc(g.preview || '')}</div></div>`).join('') : '<div class="empty">Групп не найдено</div>';
+  $('groupList').querySelectorAll('.qi').forEach((el) => { el.onclick = () => openChat(el.dataset.k, groups[el.dataset.k]); });
+}
+
 /* ---------------- все чаты ---------------- */
 let mode = 'queue';
 let allChats = [];   // [{k, acc, chatId, entity, kind, title, date, preview, unread}]
@@ -587,11 +631,15 @@ document.querySelectorAll('[data-mode]').forEach((b) => {
     $('queueList').classList.toggle('hidden', mode !== 'queue');
     $('allList').classList.toggle('hidden', mode !== 'all');
     $('mineList').classList.toggle('hidden', mode !== 'mine');
+    $('groupBox').classList.toggle('hidden', mode !== 'groups');
+    $('groupList').classList.toggle('hidden', mode !== 'groups');
+    if (mode === 'groups') { if (!groupsLoaded) loadGroups(); else renderGroups(); }
     if (mode === 'mine') renderMine();
     if (mode === 'all') loadAllChats();
   };
 });
 $('chatSearch').oninput = () => renderAllChats();
+$('groupSearch').oninput = () => renderGroups();
 async function loadAllChats() {
   $('allList').innerHTML = '<div class="empty">Загружаю чаты…</div>';
   const res = [];
@@ -660,6 +708,8 @@ function openChat(k, fromList) {
   $('chatPane').classList.remove('hidden'); $('chatEmpty').classList.add('hidden');
   $('replyText').value = ''; renderPending(); renderReplyBar();
   $('msgs').innerHTML = '<div class="empty">Загружаю…</div>';
+  if (groups[k]) { groups[k].unread = 0; groups[k].ment = 0; renderGroups(); }
+  const Lr = live[openItem.acc]; if (Lr) Lr.c.markAsRead(openItem.entity).catch(() => {});
   renderQueue(); if (mode === 'all') renderAllChats(); renderChatHead(); loadChat(true);
   $('replyText').focus();
 }

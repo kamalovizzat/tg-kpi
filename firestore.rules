@@ -29,6 +29,10 @@ service cloud.firestore {
       allow read, delete: if isStaff();
       allow create, update: if isStaff() && request.resource.data.uid == request.auth.uid;
     }
+    // Звонки: кто взял трубку, длительность, пропущенные
+    match /calls/{id} {
+      allow read, create, update: if isStaff();
+    }
     // Задачи: от «Взял в работу» до «Закончил». Сотрудник видит и меняет только свои.
     match /replies/{id} {
       allow create: if isStaff() && request.resource.data.uid == request.auth.uid;

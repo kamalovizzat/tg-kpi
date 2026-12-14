@@ -143,6 +143,12 @@
   .qi.done,.qi.closed{opacity:.85}
   button.green{background:#16a34a}
   .tag.new{background:#dbeafe;color:#1e40af}
+  #callBox{position:fixed;top:60px;left:50%;transform:translateX(-50%);z-index:40;display:flex;flex-direction:column;gap:8px;width:min(560px,94vw)}
+  .call{display:flex;align-items:center;gap:12px;background:#16a34a;color:#fff;border-radius:14px;padding:12px 16px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+  .call .sp{flex:1}
+  .call button{background:#fff;color:#16a34a;font-weight:600}
+  .callico{font-size:26px;animation:shake .5s infinite}
+  @keyframes shake{25%{transform:rotate(-12deg)}75%{transform:rotate(12deg)}}
 </style>
 </head>
 <body>
@@ -184,6 +190,7 @@
     <button class="ghost" id="logoutBtn">Выйти</button>
   </header>
 
+  <div id="callBox" class="hidden"></div>
   <div id="tab_queue">
     <div class="ql">
       <div class="qh">

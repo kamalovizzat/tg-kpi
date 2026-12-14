@@ -2,7 +2,7 @@
    Сборка: см. README (esbuild собирает этот файл в work/app.js). */
 import { TelegramClient, Api } from 'telegram';
 import { StringSession } from 'telegram/sessions';
-import { NewMessage } from 'telegram/events';
+import { NewMessage, Raw } from 'telegram/events';
 import Recorder from 'opus-recorder';
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut, updatePassword } from 'firebase/auth';
@@ -133,6 +133,12 @@ function startApp() {
     renderTg();
     if (tgApi) connectAll();
   }, (e) => note('tgMsg', friendly(e), true)));
+  unsub.push(onSnapshot(query(collection(db, 'calls'), where('at', '>=', Date.now() - 3600e3)), (s) => {
+    calls = {}; s.forEach((d) => { calls[d.id] = d.data(); });
+    for (const id of Object.keys(ringing)) if (calls[id] && calls[id].takenUid === me.uid) ring(false);
+    renderCalls();
+  }, () => {}));
+  try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch (e) {}
   unsub.push(onSnapshot(collection(db, 'claims'), (s) => {
     claims = {}; s.forEach((d) => { claims[d.id] = d.data(); });
     renderQueue(); renderChatHead();
@@ -250,7 +256,73 @@ async function attach(acc, c) {
   live[acc.id] = { c, me: u, name: acc.name };
   renderTg();
   c.addEventHandler((ev) => onNewMessage(acc.id, ev).catch(() => {}), new NewMessage({}));
+  c.addEventHandler((u) => onRaw(acc.id, u).catch(() => {}), new Raw({}));
   scan(acc.id).catch((e) => note('tgMsg', friendly(e), true));
+}
+
+/* ---------------- звонки ---------------- */
+// Браузер не может принять звонок Telegram: программа только оповещает, отмечает, кто взял трубку на телефоне, и считает.
+let calls = {};          // id -> документ calls/{id}
+const ringing = {};      // id -> {acc, caller, at}
+async function onRaw(accId, u) {
+  if (u.className === 'UpdatePhoneCall') {
+    const pc = u.phoneCall, id = accId + '_' + String(pc.id);
+    if (pc.className === 'PhoneCallRequested' && String(pc.participantId) === String(live[accId].me.id)) {
+      let caller = 'Неизвестный';
+      try { caller = titleOf(await live[accId].c.getEntity(pc.adminId)); } catch (e) {}
+      ringing[id] = { acc: accId, caller, callerId: String(pc.adminId), at: Date.now() };
+      setDoc(doc(db, 'calls', id), { acc: accId, accName: live[accId].name, caller, callerId: String(pc.adminId), at: Date.now(), state: 'ringing' }, { merge: true }).catch(() => {});
+      ring(true); notify('📞 Звонок: ' + caller, 'на аккаунт ' + live[accId].name);
+      renderCalls();
+    } else if (pc.className === 'PhoneCallDiscarded' || pc.className === 'PhoneCall' || pc.className === 'PhoneCallAccepted') {
+      if (ringing[id]) { delete ringing[id]; ring(Object.keys(ringing).length > 0); renderCalls(); }
+    }
+    return;
+  }
+  // служебное сообщение о звонке: длительность или «пропущен»
+  const m = u.message;
+  if ((u.className === 'UpdateNewMessage') && m && m.className === 'MessageService' && m.action && m.action.className === 'MessageActionPhoneCall' && !m.out) {
+    const a = m.action, id = accId + '_' + String(a.callId);
+    const missed = !a.duration;
+    let caller = '';
+    try { caller = titleOf(await live[accId].c.getEntity(m.peerId)); } catch (e) {}
+    setDoc(doc(db, 'calls', id), { acc: accId, accName: live[accId].name, caller: caller || (ringing[id] && ringing[id].caller) || '', at: m.date * 1000, endAt: Date.now(), duration: a.duration || 0, state: missed ? 'missed' : 'answered', shiftKey: (() => { const sh = shiftOf(m.date * 1000); return sh.day + '_' + sh.name; })(), shiftDay: shiftOf(m.date * 1000).day }, { merge: true }).catch(() => {});
+    delete ringing[id]; ring(Object.keys(ringing).length > 0); renderCalls();
+  }
+}
+let audioCtx = null, ringTimer = null;
+function ring(on) {
+  clearInterval(ringTimer); ringTimer = null;
+  if (!on) return;
+  const beep = () => {
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      [0, 0.25].forEach((t) => {
+        const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+        o.frequency.value = 880; g.gain.value = 0.15; o.connect(g); g.connect(audioCtx.destination);
+        o.start(audioCtx.currentTime + t); o.stop(audioCtx.currentTime + t + 0.18);
+      });
+    } catch (e) {}
+  };
+  beep(); ringTimer = setInterval(beep, 1500);
+}
+function notify(title, body) {
+  try { if (window.Notification && Notification.permission === 'granted' && document.hidden) new Notification(title, { body }); } catch (e) {}
+}
+function renderCalls() {
+  const ids = Object.keys(ringing);
+  $('callBox').classList.toggle('hidden', !ids.length);
+  $('callBox').innerHTML = ids.map((id) => {
+    const r = ringing[id], d = calls[id] || {};
+    const taker = d.takenBy ? (d.takenUid === me.uid ? '✅ Вы берёте трубку на телефоне' : '✅ Берёт: <b>' + esc(d.takenBy) + '</b>') : '<button data-take="' + esc(id) + '">Я беру</button>';
+    return `<div class="call"><span class="callico">📞</span><div><b>Звонит ${esc(r.caller)}</b><div class="small">на аккаунт ${esc((live[r.acc] && live[r.acc].name) || '')} · ответьте с телефона</div></div><div class="sp"></div>${taker}</div>`;
+  }).join('');
+  $('callBox').querySelectorAll('[data-take]').forEach((b) => {
+    b.onclick = () => {
+      setDoc(doc(db, 'calls', b.dataset.take), { takenBy: me.name, takenUid: me.uid, takenAt: Date.now() }, { merge: true }).catch((e) => alert(friendly(e)));
+      ring(false);
+    };
+  });
 }
 
 /* ---------------- очередь ---------------- */
@@ -885,7 +957,9 @@ $('repBtn').onclick = async () => {
   try {
     const qs = await getDocs(query(collection(db, 'replies'), where('shiftDay', '>=', d1), where('shiftDay', '<=', d2)));
     const rows = []; qs.forEach((d) => rows.push(d.data()));
-    renderReport(rows);
+    const cs = await getDocs(query(collection(db, 'calls'), where('shiftDay', '>=', d1), where('shiftDay', '<=', d2)));
+    const crow = []; cs.forEach((d) => crow.push(d.data()));
+    renderReport(rows, crow);
     note('repMsg', rows.length ? '' : 'За эти даты ответов через программу нет.');
   } catch (e) { note('repMsg', friendly(e), true); }
 };
@@ -905,7 +979,7 @@ function statRow(label, s) {
   return `<tr><td>${label}</td><td class="n">${s.n}</td><td class="n">${fmt(s.resp)}</td><td class="n">${s.fast == null ? '—' : Math.round(s.fast * 100) + '%'}</td><td class="n">${fmt(s.hand)}</td><td class="n">${s.closed}</td><td class="n">${s.open}</td></tr>`;
 }
 const HEAD = '<tr><th></th><th class="n">Закончено</th><th class="n">Время до ответа</th><th class="n">Ответ до 5 мин</th><th class="n">Время работы</th><th class="n">Без ответа</th><th class="n">Не закончено</th></tr>';
-function renderReport(rows) {
+function renderReport(rows, callRows) {
   const by = (f) => { const m = {}; rows.forEach((r) => { (m[f(r)] = m[f(r)] || []).push(r); }); return m; };
   const emp = by((r) => r.name);
   let h = '<p class="small mute">Время до ответа: от первого сообщения водителя до первого ответа. Время работы: от «Взял в работу» до «Закончил».</p>';
@@ -915,10 +989,17 @@ function renderReport(rows) {
     const who = [...new Set(sh[n].map((r) => r.name))].join(', ');
     return statRow(esc(n.replace('_', ' · ')) + '<div class="mute small">' + esc(who) + '</div>', stats(sh[n]));
   }).join('') + '</table>';
+  callRows = callRows || [];
+  if (callRows.length) {
+    const ans = callRows.filter((c) => c.state === 'answered'), miss = callRows.filter((c) => c.state === 'missed');
+    const per = {}; ans.forEach((c) => { const n = c.takenBy || 'не отмечено'; per[n] = per[n] || { n: 0, t: 0 }; per[n].n++; per[n].t += c.duration || 0; });
+    h += '<h3>Звонки</h3><p class="small">Всего: <b>' + callRows.length + '</b> · принято: <b>' + ans.length + '</b> · пропущено: <b class="warn">' + miss.length + '</b></p>';
+    h += '<table><tr><th>Кто взял трубку</th><th class="n">Звонков</th><th class="n">Общее время</th></tr>' + Object.keys(per).sort().map((n) => '<tr><td>' + esc(n) + '</td><td class="n">' + per[n].n + '</td><td class="n">' + dur(per[n].t) + '</td></tr>').join('') + '</table>';
+  }
   $('report').innerHTML = h;
 }
 
 /* тестовый доступ только при локальной проверке */
 if (location.hostname === '127.0.0.1' && /[?&]test/.test(location.search)) {
-  window.__t = { queue, live, claims: () => claims, setDone: (d) => { myTasks = d; myShiftKey = 'x'; renderMine(); }, setMe: (m) => { me = m; show('scrApp'); tab('queue'); }, openChat, renderQueue, saved: (a) => { saved = a; } };
+  window.__t = { queue, live, ring: (id, r) => { ringing[id] = r; renderCalls(); }, claims: () => claims, setDone: (d) => { myTasks = d; myShiftKey = 'x'; renderMine(); }, setMe: (m) => { me = m; show('scrApp'); tab('queue'); }, openChat, renderQueue, saved: (a) => { saved = a; } };
 }

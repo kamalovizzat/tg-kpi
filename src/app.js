@@ -145,6 +145,7 @@ function startApp() {
 }
 
 function tick() {
+  if (me && db) watchMine();
   const s = shiftOf(Date.now());
   $('shiftNow').textContent = 'Смена: ' + s.name;
 }
@@ -256,7 +257,6 @@ async function attach(acc, c) {
 const queue = {};   // key acc_chat -> item
 let claims = {};    // key -> {uid, name, at}
 let current = null; // ключ открытого чата
-let filter = 'all';
 
 const key = (acc, chat) => acc + '_' + chat;
 const isTrivial = (m) => !!m.sticker || (!m.media && TRIVIAL.test(m.message || ''));
@@ -337,19 +337,16 @@ async function onNewMessage(accId, ev) {
   if (current === k) loadChat();
 }
 
-function resolve(k) {
-  delete queue[k];
-  if (claims[k]) deleteDoc(doc(db, 'claims', k)).catch(() => {});
-}
+function resolve(k) { delete queue[k]; }
 
 function renderQueue() {
   if (!me) return;
   const now = nowSec();
   let items = Object.values(queue).sort((a, b) => a.firstAt - b.firstAt);
-  if (filter === 'mine') items = items.filter((i) => claims[i.k] && claims[i.k].uid === me.uid);
-  if (filter === 'free') items = items.filter((i) => !claims[i.k]);
-  const total = Object.keys(queue).length;
-  $('qCount').textContent = total;
+  items = items.filter((i) => !claims[i.k]);
+  $('qCount').textContent = items.length;
+  $('newCount').textContent = items.length || '';
+  renderMine();
   $('queueList').innerHTML = items.length ? items.map((i) => {
     const w = now - i.firstAt, cl = claims[i.k];
     const lvl = w >= RED ? 'red' : w >= YELLOW ? 'yel' : '';
@@ -357,14 +354,69 @@ function renderQueue() {
     return `<div class="qi ${lvl} ${current === i.k ? 'sel' : ''}" data-k="${esc(i.k)}">
       <div class="qt">${avatar(i.title, i.chatId)}<b>${i.kind === 'group' ? '👥 ' : ''}${esc(i.title)}</b>${acc}<span class="wait">${dur(w)}</span></div>
       <div class="qp">${i.count > 1 ? '<span class="cnt">' + i.count + '</span>' : ''}${esc(i.preview)}</div>
-      <div class="qc">${cl ? (cl.uid === me.uid ? '🔒 Вы взяли' : '🔒 ' + esc(cl.name)) : '<span class="mute">свободен</span>'}</div>
     </div>`;
-  }).join('') : '<div class="empty">' + (saved.length ? 'Очередь пуста 🎉' : 'Подключите Telegram на вкладке «Telegram».') + '</div>';
+  }).join('') : '<div class="empty">' + (saved.length ? 'Новых запросов нет 🎉' : 'Подключите Telegram на вкладке «Telegram».') + '</div>';
   $('queueList').querySelectorAll('.qi').forEach((el) => { el.onclick = () => openChat(el.dataset.k); });
 }
-document.querySelectorAll('[data-f]').forEach((b) => {
-  b.onclick = () => { filter = b.dataset.f; document.querySelectorAll('[data-f]').forEach((x) => x.classList.toggle('on', x === b)); renderQueue(); };
-});
+
+/* ---------------- «Мои»: всё, что я взял или обработал за текущую смену ---------------- */
+let myTasks = [];         // мои задачи за смену
+let myShiftKey = '';
+let myUnsub = null;
+const shiftKeyNow = () => { const s = shiftOf(Date.now()); return s.day + '_' + s.name; };
+function watchMine() {
+  const sk = shiftKeyNow();
+  if (sk === myShiftKey) return;
+  myShiftKey = sk;
+  if (myUnsub) myUnsub();
+  myTasks = [];
+  myUnsub = onSnapshot(query(collection(db, 'replies'), where('uid', '==', me.uid), where('doneShift', '==', sk)), (snap) => {
+    myTasks = []; snap.forEach((d) => myTasks.push({ id: d.id, ...d.data() }));
+    renderMine();
+  }, (e) => note('qMsg', friendly(e), true));
+}
+function mineItems() {
+  const res = [], seen = new Set();
+  const tasks = myTasks.slice().sort((a, b) => (b.claimAt || 0) - (a.claimAt || 0));
+  for (const t of tasks) {
+    const k = key(t.acc, t.chatId);
+    let state = t.state || 'work';
+    const cl = claims[k];
+    if (state === 'work' && !(cl && cl.task === t.id)) state = cl && cl.uid !== me.uid ? 'moved' : 'done';
+    res.push({ k, id: t.id, acc: t.acc, chatId: t.chatId, title: t.chat, kind: t.kind, state, at: Math.floor((t.claimAt || t.requestAt) / 1000), t, fresh: state === 'work' && !!queue[k] });
+    seen.add(t.id);
+  }
+  for (const [k, c] of Object.entries(claims)) {   // взятые в прошлую смену и ещё не законченные
+    if (c.uid !== me.uid || seen.has(c.task)) continue;
+    const i = k.indexOf('_');
+    res.unshift({ k, acc: k.slice(0, i), chatId: k.slice(i + 1), title: c.title || 'Чат', kind: c.kind || 'private', state: 'work', at: Math.floor(c.at / 1000), t: null, fresh: !!queue[k] });
+  }
+  res.sort((a, b) => (a.state === 'work' ? 0 : 1) - (b.state === 'work' ? 0 : 1));
+  return res;
+}
+function renderMine() {
+  if (!me || !myShiftKey) return;
+  const items = mineItems();
+  const done = items.filter((i) => i.state === 'done' || i.state === 'closed').length, work = items.filter((i) => i.state === 'work').length;
+  $('mineCount').textContent = work || '';
+  $('mineSum').innerHTML = items.length ? `За смену закончено: <b>${done}</b>${work ? ' · в работе: <b>' + work + '</b>' : ''}` : '';
+  if (mode !== 'mine') return;
+  $('mineList').innerHTML = items.length ? items.map((i) => {
+    const t = i.t || {};
+    let st;
+    if (i.state === 'work') st = '<span class="tag work">в работе ' + dur(nowSec() - i.at) + '</span>' + (i.fresh ? ' <span class="tag new">💬 новое сообщение</span>' : '') + (t.firstReplyAt ? '' : ' <span class="tag closed">ещё не ответили</span>');
+    else if (i.state === 'closed') st = '<span class="tag closed">закрыт без ответа · ' + hm(Math.floor((t.finishAt || 0) / 1000)) + '</span>';
+    else if (i.state === 'released') st = '<span class="tag closed">возвращён в «Новые»</span>';
+    else if (i.state === 'moved') st = '<span class="tag closed">забрал другой сотрудник</span>';
+    else st = '<span class="tag done">✓ закончил ' + hm(Math.floor((t.finishAt || Date.now()) / 1000)) + (t.handleSec != null ? ' · работа ' + dur(t.handleSec) : '') + (t.responseSec != null ? ' · ответ за ' + dur(t.responseSec) : '') + '</span>';
+    return `<div class="qi ${current === i.k ? 'sel' : ''} ${i.state}" data-k="${esc(i.k)}" data-acc="${esc(i.acc)}" data-chat="${esc(i.chatId)}" data-title="${esc(i.title)}" data-kind="${esc(i.kind)}">
+      <div class="qt">${avatar(i.title, i.chatId)}<b>${i.kind === 'group' ? '👥 ' : ''}${esc(i.title)}</b><span class="wait mute">${hm(i.at)}</span></div>
+      <div class="qc">${st}</div></div>`;
+  }).join('') : '<div class="empty">За эту смену вы ещё ничего не взяли.<br><span class="small">Возьмите запрос из «Новых», он появится здесь и останется до конца смены.</span></div>';
+  $('mineList').querySelectorAll('.qi').forEach((el) => {
+    el.onclick = () => openChat(el.dataset.k, { k: el.dataset.k, acc: el.dataset.acc, chatId: el.dataset.chat, title: el.dataset.title, kind: el.dataset.kind });
+  });
+}
 $('rescan').onclick = () => { for (const k of Object.keys(queue)) delete queue[k]; renderQueue(); Object.keys(live).forEach((a) => scan(a)); };
 
 /* ---------------- все чаты ---------------- */
@@ -376,6 +428,11 @@ document.querySelectorAll('[data-mode]').forEach((b) => {
     document.querySelectorAll('[data-mode]').forEach((x) => x.classList.toggle('on', x === b));
     $('queueBox').classList.toggle('hidden', mode !== 'queue');
     $('allBox').classList.toggle('hidden', mode !== 'all');
+    $('mineBox').classList.toggle('hidden', mode !== 'mine');
+    $('queueList').classList.toggle('hidden', mode !== 'queue');
+    $('allList').classList.toggle('hidden', mode !== 'all');
+    $('mineList').classList.toggle('hidden', mode !== 'mine');
+    if (mode === 'mine') renderMine();
     if (mode === 'all') loadAllChats();
   };
 });
@@ -426,9 +483,23 @@ let stick = true;   // держать прокрутку внизу
 $('msgs').addEventListener('scroll', () => { const b = $('msgs'); stick = b.scrollHeight - b.scrollTop - b.clientHeight < 80; });     // сообщения открытого чата, от старых к новым
 const mediaCache = new Map();   // acc:chat:msg -> {url, name}
 
+async function findEntity(it) {
+  const a = allChats.find((c) => c.k === it.k); if (a) return a.entity;
+  const L = live[it.acc]; if (!L) return null;
+  try { return await L.c.getEntity(Number(it.chatId)); } catch (e) {}
+  for await (const d of L.c.iterDialogs({ limit: 300 })) if (String(d.id) === it.chatId) return d.entity;
+  return null;
+}
 function openChat(k, fromList) {
   const base = queue[k] || fromList; if (!base) return;
   current = k; openItem = { ...base };
+  if (!openItem.entity) {
+    const it = openItem;
+    $('chatPane').classList.remove('hidden'); $('chatEmpty').classList.add('hidden');
+    $('msgs').innerHTML = '<div class="empty">Загружаю…</div>';
+    findEntity(it).then((e) => { if (openItem !== it) return; if (!e) { $('msgs').innerHTML = '<div class="empty">Чат не найден в этом аккаунте.</div>'; return; } it.entity = e; openChat(k, it); });
+    return;
+  }
   replyTo = queue[k] && openItem.kind === 'group' ? openItem.lastId : null;
   chatMsgs = []; pending = [];
   $('chatPane').classList.remove('hidden'); $('chatEmpty').classList.add('hidden');
@@ -440,28 +511,74 @@ function openChat(k, fromList) {
 
 function renderChatHead() {
   if (!openItem) return;
-  const cl = claims[openItem.k], inQ = !!queue[openItem.k];
+  const k = openItem.k, cl = claims[k], q = queue[k], mine = cl && cl.uid === me.uid;
   $('chatAva').innerHTML = avatar(openItem.title, openItem.chatId);
   $('chatTitle').textContent = (openItem.kind === 'group' ? '👥 ' : '') + openItem.title;
-  $('chatSub').textContent = inQ ? 'Ждёт ' + dur(nowSec() - queue[openItem.k].firstAt) + ' · с ' + hm(queue[openItem.k].firstAt) : (openItem.kind === 'group' ? 'группа' : 'нет открытого запроса');
-  $('claimInfo').innerHTML = cl ? (cl.uid === me.uid ? '🔒 Вы взяли в работу' : '🔒 Взял(а): <b>' + esc(cl.name) + '</b>') : '';
-  $('claimBtn').classList.toggle('hidden', !inQ || (cl && cl.uid === me.uid));
+  let sub = openItem.kind === 'group' ? 'группа' : '';
+  if (mine) sub = 'В работе ' + dur((Date.now() - cl.at) / 1000) + ' · взяли в ' + hm(Math.floor(cl.at / 1000));
+  else if (q) sub = 'Ждёт ' + dur(nowSec() - q.firstAt) + ' · с ' + hm(q.firstAt);
+  $('chatSub').textContent = sub;
+  $('claimInfo').innerHTML = cl && !mine ? '🔒 В работе у <b>' + esc(cl.name) + '</b>' : '';
+  $('claimBtn').classList.toggle('hidden', !!mine || (!q && !cl));
   $('claimBtn').textContent = cl ? 'Забрать себе' : 'Взял в работу';
-  $('releaseBtn').classList.toggle('hidden', !(cl && cl.uid === me.uid));
-  $('doneBtn').classList.toggle('hidden', !inQ);
+  $('finishBtn').classList.toggle('hidden', !mine);
+  $('releaseBtn').classList.toggle('hidden', !mine);
+  $('doneBtn').classList.toggle('hidden', !q || !!cl);
+}
+
+/* Задача = один запрос от «Взял в работу» до «Закончил». Хранится в replies/{id}. */
+const taskId = (k, reqId) => k + '_' + reqId;
+async function claimTask(it, auto) {
+  const k = it.k, q = queue[k];
+  const reqAt = q ? q.firstAt * 1000 : Date.now();
+  const reqId = q ? q.firstId : Math.floor(Date.now() / 1000);
+  const id = taskId(k, reqId) + '_' + me.uid;
+  const at = Date.now(), s = shiftOf(reqAt);
+  await setDoc(doc(db, 'replies', id), {
+    uid: me.uid, name: me.name, acc: it.acc, accName: (live[it.acc] && live[it.acc].name) || '',
+    chatId: it.chatId, chat: it.title, kind: it.kind, msgs: q ? q.count : 0,
+    requestAt: reqAt, claimAt: at, autoClaim: !!auto, firstReplyAt: null, responseSec: null,
+    finishAt: null, handleSec: null, closed: false, state: 'work',
+    shift: s.name, shiftDay: s.day, doneShift: shiftKeyNow(),
+  });
+  const c = { uid: me.uid, name: me.name, at, task: id, title: it.title, kind: it.kind };
+  claims[k] = c;
+  await setDoc(doc(db, 'claims', k), c);
+  if (q) delete queue[k];
+}
+async function finishTask(k, closed) {
+  const cl = claims[k]; if (!cl || cl.uid !== me.uid) return;
+  const now = Date.now();
+  const t = myTasks.find((x) => x.id === cl.task);
+  const upd = { finishAt: now, handleSec: Math.round((now - cl.at) / 1000), state: closed ? 'closed' : 'done', closed: !!closed };
+  if (t && !t.firstReplyAt && !closed) upd.closed = true, upd.state = 'closed';
+  if (cl.task) await updateDoc(doc(db, 'replies', cl.task), upd).catch(() => {});
+  await deleteDoc(doc(db, 'claims', k)).catch(() => {});
+  delete queue[k];
 }
 
 $('claimBtn').onclick = async () => {
   if (!openItem) return;
   const cl = claims[openItem.k];
-  if (cl && cl.uid !== me.uid && !confirm('Этот запрос уже взял(а) ' + cl.name + '. Забрать себе?')) return;
-  try { await setDoc(doc(db, 'claims', openItem.k), { uid: me.uid, name: me.name, at: Date.now(), reqId: queue[openItem.k] ? queue[openItem.k].firstId : 0 }); }
+  if (cl && cl.uid !== me.uid && !confirm('Этот чат в работе у ' + cl.name + '. Забрать себе?')) return;
+  try { await claimTask(openItem); renderQueue(); renderChatHead(); }
   catch (e) { alert(friendly(e)); }
 };
-$('releaseBtn').onclick = () => { if (openItem) deleteDoc(doc(db, 'claims', openItem.k)).catch(() => {}); };
-$('doneBtn').onclick = () => {
+$('finishBtn').onclick = async () => {
+  if (!openItem) return;
+  await finishTask(openItem.k, false);
+  renderQueue(); renderChatHead();
+};
+$('releaseBtn').onclick = async () => {
+  if (!openItem || !confirm('Вернуть чат в «Новые», чтобы его взял кто-то другой?')) return;
+  const cl = claims[openItem.k];
+  if (cl && cl.task) await updateDoc(doc(db, 'replies', cl.task), { state: 'released', finishAt: Date.now(), closed: true }).catch(() => {});
+  await deleteDoc(doc(db, 'claims', openItem.k)).catch(() => {});
+};
+$('doneBtn').onclick = async () => {
   if (!openItem || !confirm('Закрыть запрос без ответа? (например, водитель сам решил вопрос)')) return;
-  resolve(openItem.k); renderQueue(); renderChatHead();
+  try { await claimTask(openItem); await finishTask(openItem.k, true); } catch (e) { alert(friendly(e)); }
+  renderQueue(); renderChatHead();
 };
 
 async function loadChat(scrollDown, older) {
@@ -673,11 +790,18 @@ $('recCancel').onclick = () => stopRec(true);
 function progress(p) { $('upProgress').classList.toggle('hidden', p == null); if (p != null) $('upProgress').textContent = 'Отправка… ' + Math.round(p * 100) + '%'; }
 
 async function afterSent(it) {
-  const req = queue[it.k] || null;
-  resolve(it.k);
-  if (req) logReply(req).catch(() => {});
+  try {
+    if (!claims[it.k] || claims[it.k].uid !== me.uid) await claimTask(it, true);   // ответил, не нажав «Взял» — берём автоматически
+    const cl = claims[it.k];
+    const t = cl && myTasks.find((x) => x.id === cl.task);
+    if (cl && cl.task && !(t && t.firstReplyAt)) {
+      const now = Date.now();
+      await updateDoc(doc(db, 'replies', cl.task), { firstReplyAt: now, responseSec: Math.round((now - (t ? t.requestAt : cl.at)) / 1000) });
+    }
+  } catch (e) { note('qMsg', friendly(e), true); }
+  delete queue[it.k];
   replyTo = null; renderReplyBar();
-  renderQueue(); loadChat(true);
+  renderQueue(); renderChatHead(); loadChat(true);
 }
 
 async function sendVoice(file, secs) {
@@ -719,19 +843,6 @@ async function send() {
 $('sendBtn').onclick = send;
 $('replyText').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };
 
-
-async function logReply(req) {
-  const cl = claims[req.k];
-  const replyAt = Date.now();
-  const id = req.k + '_' + req.firstId;
-  const s = shiftOf(req.firstAt * 1000);
-  await setDoc(doc(db, 'replies', id), {
-    uid: me.uid, name: me.name, acc: req.acc, accName: (live[req.acc] && live[req.acc].name) || '',
-    chatId: req.chatId, chat: req.title, kind: req.kind, msgs: req.count,
-    requestAt: req.firstAt * 1000, replyAt, responseSec: Math.round(replyAt / 1000 - req.firstAt),
-    claimedBy: cl ? cl.name : '', claimedAt: cl ? cl.at : null, shift: s.name, shiftDay: s.day,
-  });
-}
 
 /* ---------------- руководитель: сотрудники и отчёт ---------------- */
 function renderEmployees() {
@@ -779,28 +890,35 @@ $('repBtn').onclick = async () => {
   } catch (e) { note('repMsg', friendly(e), true); }
 };
 
+function avg(a) { return a.length ? a.reduce((x, y) => x + y, 0) / a.length : null; }
 function stats(rows) {
-  const t = rows.map((r) => r.responseSec).sort((a, b) => a - b);
-  const n = t.length; if (!n) return { n: 0 };
-  return { n, avg: t.reduce((a, b) => a + b, 0) / n, med: t[Math.floor(n / 2)], fast: rows.filter((r) => r.responseSec <= YELLOW).length / n, slow: rows.filter((r) => r.responseSec > RED).length };
+  const fin = rows.filter((r) => r.state === 'done');
+  const resp = rows.map((r) => r.responseSec).filter((x) => x != null);
+  const hand = fin.map((r) => r.handleSec).filter((x) => x != null);
+  return {
+    n: fin.length, closed: rows.filter((r) => r.state === 'closed').length, open: rows.filter((r) => r.state === 'work').length,
+    resp: avg(resp), fast: resp.length ? resp.filter((x) => x <= YELLOW).length / resp.length : null, hand: avg(hand),
+  };
 }
+const fmt = (x) => (x == null ? '—' : dur(x));
 function statRow(label, s) {
-  return `<tr><td>${label}</td><td class="n">${s.n}</td><td class="n">${s.n ? dur(s.avg) : '—'}</td><td class="n">${s.n ? dur(s.med) : '—'}</td><td class="n">${s.n ? Math.round(s.fast * 100) + '%' : '—'}</td><td class="n">${s.n ? s.slow : '—'}</td></tr>`;
+  return `<tr><td>${label}</td><td class="n">${s.n}</td><td class="n">${fmt(s.resp)}</td><td class="n">${s.fast == null ? '—' : Math.round(s.fast * 100) + '%'}</td><td class="n">${fmt(s.hand)}</td><td class="n">${s.closed}</td><td class="n">${s.open}</td></tr>`;
 }
-const HEAD = '<tr><th></th><th class="n">Ответов</th><th class="n">Среднее время</th><th class="n">Медиана</th><th class="n">До 5 мин</th><th class="n">Дольше 10 мин</th></tr>';
+const HEAD = '<tr><th></th><th class="n">Закончено</th><th class="n">Время до ответа</th><th class="n">Ответ до 5 мин</th><th class="n">Время работы</th><th class="n">Без ответа</th><th class="n">Не закончено</th></tr>';
 function renderReport(rows) {
   const by = (f) => { const m = {}; rows.forEach((r) => { (m[f(r)] = m[f(r)] || []).push(r); }); return m; };
   const emp = by((r) => r.name);
-  let h = '<h3>По сотрудникам</h3><table>' + HEAD + Object.keys(emp).sort().map((n) => statRow(esc(n), stats(emp[n]))).join('') + statRow('<b>Всего</b>', stats(rows)) + '</table>';
-  const sh = by((r) => r.shiftDay + ' · ' + r.shift);
+  let h = '<p class="small mute">Время до ответа: от первого сообщения водителя до первого ответа. Время работы: от «Взял в работу» до «Закончил».</p>';
+  h += '<h3>По сотрудникам</h3><table>' + HEAD + Object.keys(emp).sort().map((n) => statRow(esc(n), stats(emp[n]))).join('') + statRow('<b>Всего</b>', stats(rows)) + '</table>';
+  const sh = by((r) => r.doneShift || (r.shiftDay + '_' + r.shift));
   h += '<h3>По сменам</h3><table>' + HEAD.replace('<th></th>', '<th>Смена</th>') + Object.keys(sh).sort().map((n) => {
     const who = [...new Set(sh[n].map((r) => r.name))].join(', ');
-    return statRow(esc(n) + '<div class="mute small">' + esc(who) + '</div>', stats(sh[n]));
+    return statRow(esc(n.replace('_', ' · ')) + '<div class="mute small">' + esc(who) + '</div>', stats(sh[n]));
   }).join('') + '</table>';
   $('report').innerHTML = h;
 }
 
 /* тестовый доступ только при локальной проверке */
 if (location.hostname === '127.0.0.1' && /[?&]test/.test(location.search)) {
-  window.__t = { queue, live, setMe: (m) => { me = m; show('scrApp'); tab('queue'); }, openChat, renderQueue, saved: (a) => { saved = a; } };
+  window.__t = { queue, live, claims: () => claims, setDone: (d) => { myTasks = d; myShiftKey = 'x'; renderMine(); }, setMe: (m) => { me = m; show('scrApp'); tab('queue'); }, openChat, renderQueue, saved: (a) => { saved = a; } };
 }

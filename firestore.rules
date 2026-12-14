@@ -29,10 +29,14 @@ service cloud.firestore {
       allow read, delete: if isStaff();
       allow create, update: if isStaff() && request.resource.data.uid == request.auth.uid;
     }
-    // Записи об ответах: только создаются, менять нельзя
+    // Задачи: от «Взял в работу» до «Закончил». Сотрудник видит и меняет только свои.
     match /replies/{id} {
       allow create: if isStaff() && request.resource.data.uid == request.auth.uid;
-      allow read: if isAdmin();
+      allow update: if isStaff() && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.claimAt == resource.data.claimAt
+        && request.resource.data.requestAt == resource.data.requestAt;
+      allow read: if isAdmin() || (isStaff() && resource.data.uid == request.auth.uid);
     }
   }
 }

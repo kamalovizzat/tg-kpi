@@ -134,6 +134,15 @@
   #viewer button{position:absolute;top:16px;right:16px}
   .pad{padding:16px}
   .logo{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:7px;background:#f97316;color:#fff;font-size:15px;margin-right:6px;vertical-align:middle}
+  #mineList{overflow:auto;flex:1}
+  .badge{background:#e53935;color:#fff;border-radius:999px;padding:0 6px;font-size:11px}
+  .badge:empty{display:none}
+  .badge.gray{background:var(--mute)}
+  .tag{font-size:12px;border-radius:6px;padding:1px 6px}
+  .tag.work{background:var(--yel);color:#92400e} .tag.done{background:#dcfce7;color:#166534} .tag.closed{background:var(--bg);color:var(--mute)}
+  .qi.done,.qi.closed{opacity:.85}
+  button.green{background:#16a34a}
+  .tag.new{background:#dbeafe;color:#1e40af}
 </style>
 </head>
 <body>
@@ -163,7 +172,7 @@
   <header>
     <b class="brand"><span class="logo">Д</span>Диспетчер</b>
     <div class="tabs">
-      <button data-tab="queue">Очередь <span id="qCount" class="pill">0</span></button>
+      <button data-tab="queue">Чаты <span id="qCount" class="hidden"></span></button>
       <button data-tab="tg">Telegram</button>
       <button data-tab="admin" id="adminTab" class="hidden">Сотрудники и отчёт</button>
     </div>
@@ -178,15 +187,15 @@
   <div id="tab_queue">
     <div class="ql">
       <div class="qh">
-        <div class="seg"><button data-mode="queue" class="on">Очередь</button><button data-mode="all">Все чаты</button></div>
-        <div id="queueBox">
-          <div class="row" style="justify-content:space-between;align-items:center;margin-top:8px"><span class="f"><button data-f="all" class="on">Все</button><button data-f="free">Свободные</button><button data-f="mine">Мои</button></span><a href="#" id="rescan" class="small">обновить</a></div>
-        </div>
+        <div class="seg"><button data-mode="queue" class="on">Новые <span id="newCount" class="badge"></span></button><button data-mode="mine">Мои <span id="mineCount" class="badge gray"></span></button><button data-mode="all">Все чаты</button></div>
+        <div id="queueBox"><div class="row small mute" style="justify-content:space-between;margin-top:8px"><span>Не взятые запросы, сверху самые долгие</span><a href="#" id="rescan">обновить</a></div></div>
+        <div id="mineBox" class="hidden"><div id="mineSum" class="small" style="margin-top:8px"></div></div>
         <div id="allBox" class="hidden"><input id="chatSearch" placeholder="Поиск по имени" style="width:100%;margin-top:8px"></div>
         <div id="qMsg" class="note small mute"></div>
       </div>
       <div id="queueList"></div>
       <div id="allList" class="hidden"></div>
+      <div id="mineList" class="hidden"></div>
     </div>
     <div class="cp">
       <div id="chatEmpty">Выберите чат слева</div>
@@ -196,7 +205,8 @@
           <div class="t"><b id="chatTitle"></b><div id="chatSub" class="small mute"></div></div>
           <span id="claimInfo" class="small"></span>
           <button id="claimBtn">Взял в работу</button>
-          <button id="releaseBtn" class="ghost">Отпустить</button>
+          <button id="finishBtn" class="green">✓ Закончил</button>
+          <button id="releaseBtn" class="ghost">Вернуть в «Новые»</button>
           <button id="doneBtn" class="ghost">Закрыть без ответа</button>
         </div>
         <div id="msgs"></div>

@@ -17,12 +17,19 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
 const DOMAIN = '@tg-kpi.app';
-const VERSION = '2026-12-14.9';
+const VERSION = '2026-12-14.10';
 const loginToEmail = (l) => l.trim().toLowerCase().replace(/\s+/g, '') + DOMAIN;
 const nowSec = () => Math.floor(Date.now() / 1000);
 const pad = (n) => (n < 10 ? '0' : '') + n;
 const hm = (sec) => { const d = new Date(sec * 1000); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
 const dur = (s) => { s = Math.max(0, Math.round(s)); if (s < 60) return s + ' с'; const m = Math.floor(s / 60); if (m < 60) return m + ' мин'; return Math.floor(m / 60) + ' ч ' + (m % 60) + ' мин'; };
+// часы ожидания, тикают каждую секунду
+const clock = (s) => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return h ? h + ':' + pad(m) + ':' + pad(x) : m + ':' + pad(x); };
+setInterval(() => {
+  const now = nowSec();
+  document.querySelectorAll('[data-since]').forEach((el) => { el.textContent = clock(now - +el.dataset.since); });
+  document.querySelectorAll('[data-lvl]').forEach((el) => { const w = now - +el.dataset.lvl; el.classList.toggle('red', w >= 600); el.classList.toggle('yel', w >= 300 && w < 600); });
+}, 1000);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const TRIVIAL = /^\s*(ok|okay|ок|окей|оке|хорошо|понял|понятно|спасибо|спс|сп|рахмат|thanks|thank you|thank u|thx|ty|good|great|got it|👍|🙏|👌|✅|\+)[\s!.)]*$/i;
 const RECENT_SEC = 24 * 3600;          // при запуске смотрим запросы за последние 24 часа
@@ -124,7 +131,7 @@ $('logoutBtn').onclick = () => signOut(auth).then(() => location.reload());
 function startApp() {
   show('scrApp');
   $('meName').textContent = me.name + (me.role === 'admin' ? ' (руководитель)' : '');
-  $('verLbl').textContent = 'v' + VERSION.slice(-4);
+  $('verLbl').textContent = 'v' + VERSION.split('.').pop();
   $('adminTab').classList.toggle('hidden', me.role !== 'admin');
   tick();
   unsub.push(onSnapshot(collection(db, 'employees'), (s) => {
@@ -158,10 +165,14 @@ async function checkUpdate() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' });
     const v = (await r.text()).trim();
-    if (v && v !== VERSION) $('updBar').classList.remove('hidden');
+    if (v && v !== VERSION) {
+      const busy = ($('replyText') && $('replyText').value.trim()) || (typeof pending !== 'undefined' && pending.length) || rec || !$('viewer').classList.contains('hidden') || document.activeElement && document.activeElement.tagName === 'INPUT' && document.activeElement.value;
+      if (!busy) location.replace(location.pathname + '?v=' + encodeURIComponent(v));
+      else $('updBar').classList.remove('hidden');
+    }
   } catch (e) {}
 }
-setInterval(checkUpdate, 5 * 60 * 1000); setTimeout(checkUpdate, 5000);
+setInterval(checkUpdate, 60 * 1000); setTimeout(checkUpdate, 5000);
 function tick() {
   if (me && db) watchMine();
   const s = shiftOf(Date.now());
@@ -518,8 +529,8 @@ function renderQueue() {
     const w = now - i.firstAt, cl = claims[i.k];
     const lvl = w >= RED ? 'red' : w >= YELLOW ? 'yel' : '';
     const acc = saved.length > 1 && live[i.acc] ? '<span class="mute small"> · ' + esc(live[i.acc].name) + '</span>' : '';
-    return `<div class="qi ${lvl} ${current === i.k ? 'sel' : ''}" data-k="${esc(i.k)}">
-      <div class="qt">${avatar(i.title, i.chatId)}<b>${i.kind === 'group' ? '👥 ' : ''}${esc(i.title)}</b>${acc}<span class="wait">${dur(w)}</span></div>
+    return `<div class="qi ${lvl} ${current === i.k ? 'sel' : ''}" data-k="${esc(i.k)}" data-lvl="${i.firstAt}">
+      <div class="qt">${avatar(i.title, i.chatId)}<b>${i.kind === 'group' ? '👥 ' : ''}${esc(i.title)}</b>${acc}<span class="wait" data-since="${i.firstAt}">${clock(w)}</span></div>
       <div class="qp">${i.count > 1 ? '<span class="cnt">' + i.count + '</span>' : ''}${esc(i.preview)}</div>
     </div>`;
   }).join('') : '<div class="empty">' + (saved.length ? 'Новых запросов нет 🎉' : 'Подключите Telegram на вкладке «Telegram».') + '</div>';
@@ -572,7 +583,7 @@ function renderMine() {
     const t = i.t || {};
     let st;
     const callTag = t.type === 'call' ? '<span class="tag new">📞 звонок</span> ' : '';
-    if (i.state === 'work') st = '<span class="tag work">в работе ' + dur(nowSec() - i.at) + '</span>' + (i.fresh ? ' <span class="tag new">💬 новое сообщение</span>' : '') + (t.firstReplyAt ? '' : ' <span class="tag closed">ещё не ответили</span>');
+    if (i.state === 'work') st = '<span class="tag work">в работе <span data-since="' + i.at + '">' + clock(nowSec() - i.at) + '</span></span>' + (i.fresh ? ' <span class="tag new">💬 новое сообщение</span>' : '') + (t.firstReplyAt ? '' : ' <span class="tag closed">ещё не ответили</span>');
     else if (i.state === 'closed') st = '<span class="tag closed">закрыт без ответа · ' + hm(Math.floor((t.finishAt || 0) / 1000)) + '</span>';
     else if (i.state === 'released') st = '<span class="tag closed">возвращён в «Новые»</span>';
     else if (i.state === 'moved') st = '<span class="tag closed">забрал другой сотрудник</span>';
@@ -729,9 +740,10 @@ function renderChatHead() {
   $('chatAva').innerHTML = avatar(openItem.title, openItem.chatId);
   $('chatTitle').textContent = (openItem.kind === 'group' ? '👥 ' : '') + openItem.title;
   let sub = openItem.kind === 'group' ? 'группа' : '';
-  if (mine) sub = 'В работе ' + dur((Date.now() - cl.at) / 1000) + ' · взяли в ' + hm(Math.floor(cl.at / 1000));
-  else if (q) sub = 'Ждёт ' + dur(nowSec() - q.firstAt) + ' · с ' + hm(q.firstAt);
-  $('chatSub').textContent = sub;
+  const ca = Math.floor((cl ? cl.at : 0) / 1000);
+  if (mine) sub = 'В работе <b data-since="' + ca + '">' + clock(nowSec() - ca) + '</b> · взяли в ' + hm(ca);
+  else if (q) sub = 'Ждёт <b data-since="' + q.firstAt + '">' + clock(nowSec() - q.firstAt) + '</b> · с ' + hm(q.firstAt);
+  $('chatSub').innerHTML = sub;
   $('claimInfo').innerHTML = cl && !mine ? '🔒 В работе у <b>' + esc(cl.name) + '</b>' : '';
   $('claimBtn').classList.toggle('hidden', !!mine || (!q && !cl));
   $('claimBtn').textContent = cl ? 'Забрать себе' : 'Взял в работу';

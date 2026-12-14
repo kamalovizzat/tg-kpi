@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Диспетчер</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%23f97316%22/%3E%3Ctext x=%2216%22 y=%2222%22 font-size=%2216%22 text-anchor=%22middle%22 fill=%22white%22 font-family=%22Arial%22 font-weight=%22bold%22%3EД%3C/text%3E%3C/svg%3E">
+<title>LOGIX</title>
+<link rel="icon" href="favicon.png">
 <style>
-  :root{--bg:#f4f5f7;--card:#fff;--ink:#1d2330;--mute:#6b7280;--line:#e3e6eb;--acc:#2f6fdb;--warn:#c2410c;--ok:#15803d;--yel:#fff4d6;--red:#fde2e1;--out:#dcf0ff;--in:#fff}
-  @media (prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1d2128;--ink:#e8eaee;--mute:#9aa3b1;--line:#2d333d;--acc:#6a9cf0;--warn:#f08a5d;--ok:#5cc98a;--yel:#3b3217;--red:#45201f;--out:#1f3550;--in:#252a33}}
+  :root{--brand:#017546;--bg:#f3f6f4;--card:#fff;--ink:#16241c;--mute:#6b7a70;--line:#dfe7e2;--acc:#017546;--warn:#c2410c;--ok:#15803d;--yel:#fff4d6;--red:#fde2e1;--out:#dcf0ff;--in:#fff}
+  @media (prefers-color-scheme:dark){:root{--brand:#015c37;--bg:#111814;--card:#18211b;--ink:#e6eee9;--mute:#93a399;--line:#26332b;--acc:#3fbf7f;--warn:#f08a5d;--ok:#5cc98a;--yel:#3b3217;--red:#45201f;--out:#1f3550;--in:#252a33}}
   *{box-sizing:border-box}
   html,body{height:100%}
   body{margin:0;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
@@ -133,7 +133,6 @@
   #viewer img{max-width:92vw;max-height:88vh}
   #viewer button{position:absolute;top:16px;right:16px}
   .pad{padding:16px}
-  .logo{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:7px;background:#f97316;color:#fff;font-size:15px;margin-right:6px;vertical-align:middle}
   #mineList{overflow:auto;flex:1}
   .badge{background:#e53935;color:#fff;border-radius:999px;padding:0 6px;font-size:11px}
   .badge:empty{display:none}
@@ -156,6 +155,30 @@
   #viewerInfo{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);color:#fff;font-size:12px;opacity:.8;background:rgba(0,0,0,.4);padding:3px 10px;border-radius:6px;max-width:90vw}
   #updBar{background:#f97316;color:#fff;text-align:center;padding:6px;font-size:14px}
   #updBar a{color:#fff;font-weight:600}
+  /* LOGIX: зелёный и белый */
+  header{background:var(--brand);color:#fff;border-bottom:0}
+  header .brand{display:flex;align-items:center;gap:8px;font-size:17px;letter-spacing:.5px}
+  .logo{width:28px;height:28px}
+  header .tabs button{color:rgba(255,255,255,.85)}
+  header .tabs button.on{background:rgba(255,255,255,.18);color:#fff}
+  header .pill{background:rgba(255,255,255,.15);color:#fff}
+  header .pill.ok,header .pill.warnbg{color:#fff}
+  header .pill:empty{display:none}
+  header button.ghost{color:#fff;border-color:rgba(255,255,255,.4)}
+  header .mute{color:rgba(255,255,255,.7)}
+  #verLbl{margin-left:4px}
+  #msgs{background:#e9f1ec;background-image:radial-gradient(rgba(1,117,70,.06) 1px,transparent 1px)}
+  .msg.out{background:#d4f0de}
+  .seg button.on{color:var(--brand)}
+  .qi.sel{outline-color:var(--brand)}
+  .cnt{background:var(--brand)}
+  .quote{border-left-color:var(--brand);background:rgba(1,117,70,.07)}
+  #replyBar{border-left-color:var(--brand)}
+  .day span{background:rgba(1,117,70,.55)}
+  .msg .who{color:var(--brand)}
+  .login{border-top:4px solid var(--brand)}
+  #updBar{background:#f59e0b}
+  @media (prefers-color-scheme:dark){#msgs{background:#0d1410}.msg.out{background:#1d4a32}}
 </style>
 </head>
 <body>
@@ -163,7 +186,7 @@
 <!-- Вход -->
 <div id="scrLogin" class="hidden">
   <div class="login card">
-    <h2 style="margin-top:0"><span class="logo">Д</span> Диспетчер</h2>
+    <div style="text-align:center;margin-bottom:16px"><img src="logo-full.png" alt="LOGIX" style="height:120px"></div>
     <label>Логин<input id="loginName" autocomplete="username"></label>
     <label>Пароль<input id="loginPw" type="password" autocomplete="current-password"></label>
     <button id="loginBtn">Войти</button>
@@ -182,9 +205,9 @@
 
 <!-- Приложение -->
 <div id="scrApp" class="hidden">
-  <div id="updBar" class="hidden">Вышла новая версия программы. <a href="#" onclick="location.href=location.pathname+'?v='+Date.now();return false">Обновить</a></div>
+  <div id="updBar" class="hidden">Вышла новая версия, программа обновится сама, как только вы допишете сообщение. <a href="#" onclick="location.href=location.pathname+'?v='+Date.now();return false">Обновить</a></div>
   <header>
-    <b class="brand"><span class="logo">Д</span>Диспетчер</b>
+    <b class="brand"><img src="logo-mark-white.png" alt="" class="logo">LOGIX</b>
     <div class="tabs">
       <button data-tab="queue">Чаты <span id="qCount" class="hidden"></span></button>
       <button data-tab="tg">Telegram</button>
@@ -304,7 +327,7 @@
   </div></div>
 </div>
 
-<script src="config.js?v=9"></script>
-<script src="app.js?v=9"></script>
+<script src="config.js?v=10"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>

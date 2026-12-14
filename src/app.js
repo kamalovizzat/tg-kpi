@@ -16,7 +16,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
 const DOMAIN = '@tg-kpi.app';
-const VERSION = '2026-12-14.4';
+const VERSION = '2026-12-14.5';
 const loginToEmail = (l) => l.trim().toLowerCase().replace(/\s+/g, '') + DOMAIN;
 const nowSec = () => Math.floor(Date.now() / 1000);
 const pad = (n) => (n < 10 ? '0' : '') + n;
@@ -355,9 +355,18 @@ function renderCalls() {
     return `<div class="call"><span class="callico">📞</span><div><b>Звонит ${esc(r.caller)}</b><div class="small">на аккаунт ${esc((live[r.acc] && live[r.acc].name) || '')} · ответьте с телефона</div></div><div class="sp"></div>${taker}</div>`;
   }).join('');
   $('callBox').querySelectorAll('[data-take]').forEach((b) => {
-    b.onclick = () => {
-      setDoc(doc(db, 'calls', b.dataset.take), { takenBy: me.name, takenUid: me.uid, takenAt: Date.now() }, { merge: true }).catch((e) => alert(friendly(e)));
-      delete ringing[b.dataset.take]; ring(Object.keys(ringing).length > 0); renderCalls();
+    b.onclick = async () => {
+      const id = b.dataset.take, r = ringing[id]; const now = Date.now();
+      setDoc(doc(db, 'calls', id), { takenBy: me.name, takenUid: me.uid, takenAt: now }, { merge: true }).catch((e) => alert(friendly(e)));
+      delete ringing[id]; ring(Object.keys(ringing).length > 0); renderCalls();
+      if (!r || !r.callerId) return;
+      // звонок становится задачей «в работе» у этого сотрудника, как запрос в чате
+      const it = { k: key(r.acc, r.callerId), acc: r.acc, chatId: r.callerId, title: r.caller, kind: 'private' };
+      try {
+        await claimTask(it, false, { type: 'call', callId: id, requestAt: r.at, firstReplyAt: now, responseSec: Math.round((now - r.at) / 1000) });
+        tab('queue'); document.querySelector('[data-mode=mine]').click();
+        openChat(it.k, it);
+      } catch (e) { alert(friendly(e)); }
     };
   });
 }
@@ -548,6 +557,7 @@ function renderMine() {
   $('mineList').innerHTML = items.length ? items.map((i) => {
     const t = i.t || {};
     let st;
+    const callTag = t.type === 'call' ? '<span class="tag new">📞 звонок</span> ' : '';
     if (i.state === 'work') st = '<span class="tag work">в работе ' + dur(nowSec() - i.at) + '</span>' + (i.fresh ? ' <span class="tag new">💬 новое сообщение</span>' : '') + (t.firstReplyAt ? '' : ' <span class="tag closed">ещё не ответили</span>');
     else if (i.state === 'closed') st = '<span class="tag closed">закрыт без ответа · ' + hm(Math.floor((t.finishAt || 0) / 1000)) + '</span>';
     else if (i.state === 'released') st = '<span class="tag closed">возвращён в «Новые»</span>';
@@ -555,7 +565,7 @@ function renderMine() {
     else st = '<span class="tag done">✓ закончил ' + hm(Math.floor((t.finishAt || Date.now()) / 1000)) + (t.handleSec != null ? ' · работа ' + dur(t.handleSec) : '') + (t.responseSec != null ? ' · ответ за ' + dur(t.responseSec) : '') + '</span>';
     return `<div class="qi ${current === i.k ? 'sel' : ''} ${i.state}" data-k="${esc(i.k)}" data-acc="${esc(i.acc)}" data-chat="${esc(i.chatId)}" data-title="${esc(i.title)}" data-kind="${esc(i.kind)}">
       <div class="qt">${avatar(i.title, i.chatId)}<b>${i.kind === 'group' ? '👥 ' : ''}${esc(i.title)}</b><span class="wait mute">${hm(i.at)}</span></div>
-      <div class="qc">${st}</div></div>`;
+      <div class="qc">${callTag}${st}</div></div>`;
   }).join('') : '<div class="empty">За эту смену вы ещё ничего не взяли.<br><span class="small">Возьмите запрос из «Новых», он появится здесь и останется до конца смены.</span></div>';
   $('mineList').querySelectorAll('.qi').forEach((el) => {
     el.onclick = () => openChat(el.dataset.k, { k: el.dataset.k, acc: el.dataset.acc, chatId: el.dataset.chat, title: el.dataset.title, kind: el.dataset.kind });
@@ -672,9 +682,9 @@ function renderChatHead() {
 
 /* Задача = один запрос от «Взял в работу» до «Закончил». Хранится в replies/{id}. */
 const taskId = (k, reqId) => k + '_' + reqId;
-async function claimTask(it, auto) {
+async function claimTask(it, auto, extra) {
   const k = it.k, q = queue[k];
-  const reqAt = q ? q.firstAt * 1000 : Date.now();
+  const reqAt = extra && extra.requestAt ? extra.requestAt : q ? q.firstAt * 1000 : Date.now();
   const reqId = q ? q.firstId : Math.floor(Date.now() / 1000);
   const id = taskId(k, reqId) + '_' + me.uid;
   const at = Date.now(), s = shiftOf(reqAt);
@@ -684,6 +694,7 @@ async function claimTask(it, auto) {
     requestAt: reqAt, claimAt: at, autoClaim: !!auto, firstReplyAt: null, responseSec: null,
     finishAt: null, handleSec: null, closed: false, state: 'work',
     shift: s.name, shiftDay: s.day, doneShift: shiftKeyNow(),
+    ...(extra || {}),
   });
   const c = { uid: me.uid, name: me.name, at, task: id, title: it.title, kind: it.kind };
   claims[k] = c;

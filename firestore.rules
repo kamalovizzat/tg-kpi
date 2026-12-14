@@ -1,0 +1,38 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signed() { return request.auth != null; }
+    function setupDoc() { return get(/databases/$(db)/documents/config/setup).data; }
+    function empPath() { return /databases/$(db)/documents/employees/$(request.auth.uid); }
+    function isAdmin() {
+      return signed() && (setupDoc().adminUid == request.auth.uid
+        || (exists(empPath()) && get(empPath()).data.role == 'admin' && get(empPath()).data.active == true));
+    }
+    function isStaff() { return signed() && exists(empPath()) && get(empPath()).data.active == true; }
+
+    // Кто руководитель (создаётся один раз при первом запуске)
+    match /config/setup {
+      allow read: if true;
+      allow create: if signed() && request.resource.data.adminUid == request.auth.uid;
+    }
+    // Ключи Telegram API и прочие настройки
+    match /config/{other} {
+      allow read: if isStaff();
+      allow write: if isAdmin();
+    }
+    match /employees/{uid} {
+      allow read: if signed() && (uid == request.auth.uid || isStaff());
+      allow write: if isAdmin();
+    }
+    // «Взял в работу»
+    match /claims/{id} {
+      allow read, delete: if isStaff();
+      allow create, update: if isStaff() && request.resource.data.uid == request.auth.uid;
+    }
+    // Записи об ответах: только создаются, менять нельзя
+    match /replies/{id} {
+      allow create: if isStaff() && request.resource.data.uid == request.auth.uid;
+      allow read: if isAdmin();
+    }
+  }
+}

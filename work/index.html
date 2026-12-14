@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Рабочий Telegram</title>
+<style>
+  :root{--bg:#f4f5f7;--card:#fff;--ink:#1d2330;--mute:#6b7280;--line:#e3e6eb;--acc:#2f6fdb;--warn:#c2410c;--ok:#15803d;--yel:#fff4d6;--red:#fde2e1;--out:#dcf0ff;--in:#fff}
+  @media (prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1d2128;--ink:#e8eaee;--mute:#9aa3b1;--line:#2d333d;--acc:#6a9cf0;--warn:#f08a5d;--ok:#5cc98a;--yel:#3b3217;--red:#45201f;--out:#1f3550;--in:#252a33}}
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+  input,select,button,textarea{font:inherit;color:inherit}
+  input,select,textarea{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 9px}
+  button{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:7px 14px;cursor:pointer}
+  button.ghost{background:transparent;color:var(--acc);border:1px solid var(--line)}
+  button:disabled{opacity:.5}
+  a{color:var(--acc)}
+  .hidden{display:none!important}
+  .mute{color:var(--mute)} .warn{color:var(--warn)} .ok{color:var(--ok)} .small{font-size:12px}
+  .note{min-height:1.4em;margin:8px 0}
+  .pad{max-width:900px;margin:0 auto;padding:24px 16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
+  .login{max-width:380px;margin:8vh auto}
+  .login label,.form label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute);margin-bottom:10px}
+  .row{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+  .row label{margin:0}
+  .chip{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:14px;margin:0 6px 6px 0}
+  table{border-collapse:collapse;width:100%;font-size:14px;margin-bottom:14px}
+  th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}
+  th{color:var(--mute);font-weight:500} td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+  /* шапка */
+  header{display:flex;align-items:center;gap:12px;padding:8px 14px;background:var(--card);border-bottom:1px solid var(--line);height:52px}
+  header .tabs{display:flex;gap:4px;margin-left:8px}
+  header .tabs button{background:transparent;color:var(--ink);padding:6px 12px}
+  header .tabs button.on{background:var(--bg);color:var(--acc)}
+  header .sp{flex:1}
+  .pill{font-size:12px;border-radius:999px;padding:3px 9px;background:var(--bg)}
+  .pill.ok{color:var(--ok)} .pill.warnbg{color:var(--warn)}
+  /* очередь */
+  #tab_queue{display:flex;height:calc(100vh - 52px)}
+  .ql{width:360px;min-width:300px;border-right:1px solid var(--line);display:flex;flex-direction:column;background:var(--card)}
+  .qh{padding:10px 12px;border-bottom:1px solid var(--line)}
+  .qh .f{display:flex;gap:4px;margin-top:8px}
+  .qh .f button{background:transparent;color:var(--mute);padding:3px 10px;border:1px solid var(--line);font-size:13px}
+  .qh .f button.on{color:var(--acc);border-color:var(--acc)}
+  #queueList{overflow:auto;flex:1}
+  .qi{padding:9px 12px;border-bottom:1px solid var(--line);cursor:pointer}
+  .qi:hover{filter:brightness(.97)}
+  .qi.yel{background:var(--yel)} .qi.red{background:var(--red)}
+  .qi.sel{outline:2px solid var(--acc);outline-offset:-2px}
+  .qt{display:flex;gap:6px;align-items:baseline}
+  .qt b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .wait{margin-left:auto;font-variant-numeric:tabular-nums;font-size:13px;white-space:nowrap}
+  .qi.red .wait{color:var(--warn);font-weight:600}
+  .qp{font-size:13px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .qc{font-size:12px;margin-top:2px}
+  .cnt{background:var(--acc);color:#fff;border-radius:999px;padding:0 6px;font-size:11px;margin-right:5px}
+  .empty{padding:30px;text-align:center;color:var(--mute)}
+  .cp{flex:1;display:flex;flex-direction:column;min-width:0}
+  .ch{padding:10px 14px;border-bottom:1px solid var(--line);background:var(--card);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .ch .t{flex:1;min-width:200px}
+  #msgs{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:6px}
+  .msg{max-width:70%;padding:6px 10px;border-radius:10px;background:var(--in);border:1px solid var(--line);word-wrap:break-word}
+  .msg.out{align-self:flex-end;background:var(--out)}
+  .msg.ment{border-color:var(--acc)}
+  .msg.rt{outline:2px solid var(--acc)}
+  .msg .who{font-size:12px;color:var(--acc);font-weight:600}
+  .msg .tm{font-size:11px;color:var(--mute);text-align:right}
+  .reply{display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--line);background:var(--card)}
+  .reply textarea{flex:1;resize:none;height:62px}
+  #chatEmpty{margin:auto;color:var(--mute)}
+  .scroll{overflow:auto;height:calc(100vh - 52px)}
+</style>
+</head>
+<body>
+
+<!-- Вход -->
+<div id="scrLogin" class="hidden">
+  <div class="login card">
+    <h2 style="margin-top:0">Вход в рабочий Telegram</h2>
+    <label>Логин<input id="loginName" autocomplete="username"></label>
+    <label>Пароль<input id="loginPw" type="password" autocomplete="current-password"></label>
+    <button id="loginBtn">Войти</button>
+    <div id="loginMsg" class="note"></div>
+    <div id="firstRun" class="hidden form" style="border-top:1px solid var(--line);margin-top:14px;padding-top:14px">
+      <p style="margin-top:0"><b>Первый запуск.</b> Создайте аккаунт руководителя. Это делается один раз.</p>
+      <label>Ваше имя<input id="setupName"></label>
+      <label>Логин (латиницей)<input id="setupLogin"></label>
+      <label>Пароль (минимум 6 символов)<input id="setupPw" type="password" autocomplete="new-password"></label>
+      <button id="setupBtn">Создать руководителя</button>
+      <div id="setupMsg" class="note"></div>
+    </div>
+  </div>
+</div>
+<div id="scrSetup" class="hidden"></div>
+
+<!-- Приложение -->
+<div id="scrApp" class="hidden">
+  <header>
+    <b>Рабочий Telegram</b>
+    <div class="tabs">
+      <button data-tab="queue">Очередь <span id="qCount" class="pill">0</span></button>
+      <button data-tab="tg">Telegram</button>
+      <button data-tab="admin" id="adminTab" class="hidden">Сотрудники и отчёт</button>
+    </div>
+    <span class="sp"></span>
+    <span id="tgState" class="pill"></span>
+    <span id="shiftNow" class="pill"></span>
+    <span id="meName"></span>
+    <button class="ghost" id="chPw">Сменить пароль</button>
+    <button class="ghost" id="logoutBtn">Выйти</button>
+  </header>
+
+  <div id="tab_queue">
+    <div class="ql">
+      <div class="qh">
+        <div class="row" style="justify-content:space-between;align-items:center"><b>Ждут ответа</b><a href="#" id="rescan" class="small">обновить</a></div>
+        <div class="f"><button data-f="all" class="on">Все</button><button data-f="free">Свободные</button><button data-f="mine">Мои</button></div>
+        <div id="qMsg" class="note small mute"></div>
+      </div>
+      <div id="queueList"></div>
+    </div>
+    <div class="cp">
+      <div id="chatEmpty">Выберите запрос слева</div>
+      <div id="chatPane" class="hidden" style="display:flex;flex-direction:column;height:100%">
+        <div class="ch">
+          <div class="t"><b id="chatTitle"></b><div id="chatSub" class="small mute"></div></div>
+          <span id="claimInfo" class="small"></span>
+          <button id="claimBtn">Взял в работу</button>
+          <button id="releaseBtn" class="ghost">Отпустить</button>
+          <button id="doneBtn" class="ghost">Закрыть без ответа</button>
+        </div>
+        <div id="msgs"></div>
+        <div class="reply">
+          <textarea id="replyText" placeholder="Ответ… (Enter отправить, Shift+Enter новая строка)"></textarea>
+          <button id="sendBtn">Отправить</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="tab_tg" class="hidden scroll"><div class="pad">
+    <div class="card">
+      <h2 style="margin-top:0">Подключение Telegram на этом компьютере</h2>
+      <div id="tgNoConf" class="hidden"><p>Руководитель ещё не ввёл ключи Telegram API. Попросите его сделать это.</p></div>
+      <div id="tgConf" class="hidden">
+        <p style="margin-top:0">Один раз для всей команды нужны ключи API. Откройте <b>my.telegram.org</b>, войдите по номеру одного из общих аккаунтов, выберите «API development tools», создайте приложение (название любое) и вставьте сюда <b>api_id</b> и <b>api_hash</b>. Их увидят только ваши сотрудники.</p>
+        <div class="row">
+          <label class="mute small" style="display:flex;flex-direction:column">api_id<input id="apiId" size="12"></label>
+          <label class="mute small" style="display:flex;flex-direction:column">api_hash<input id="apiHash" size="36"></label>
+          <button id="saveConf">Сохранить</button>
+        </div>
+      </div>
+      <div id="tgMain" class="hidden">
+        <div id="tgAccounts" style="margin-bottom:12px"></div>
+        <p class="mute" style="margin-top:0">Добавьте общий аккаунт (можно оба). Вход нужен один раз на каждом компьютере: код придёт в сам аккаунт Telegram.</p>
+        <div class="row">
+          <label class="mute small" style="display:flex;flex-direction:column">Номер телефона<input id="phone" placeholder="+1..."></label>
+          <button id="sendCode">Получить код</button>
+          <label id="codeL" class="hidden mute small" style="display:flex;flex-direction:column">Код<input id="code" size="8"></label>
+          <label id="pwL" class="hidden mute small" style="display:flex;flex-direction:column">Пароль 2FA<input id="pw" type="password"></label>
+          <button id="signIn" class="hidden">Войти</button>
+        </div>
+      </div>
+      <div id="tgMsg" class="note"></div>
+    </div>
+    <div class="card mute small">
+      Важно: ответы засчитываются только когда отправлены через эту программу. Ответ из обычного Telegram закроет запрос в очереди, но ни на кого не запишется.
+    </div>
+  </div></div>
+
+  <div id="tab_admin" class="hidden scroll"><div class="pad">
+    <div class="card">
+      <h2 style="margin-top:0">Отчёт</h2>
+      <div class="row">
+        <label class="mute small" style="display:flex;flex-direction:column">С<input type="date" id="rd1"></label>
+        <label class="mute small" style="display:flex;flex-direction:column">По<input type="date" id="rd2"></label>
+        <button id="repBtn">Показать</button>
+      </div>
+      <div id="repMsg" class="note"></div>
+      <div id="report"></div>
+    </div>
+    <div class="card">
+      <h2 style="margin-top:0">Сотрудники</h2>
+      <div id="empList"></div>
+      <h3>Добавить сотрудника</h3>
+      <div class="row">
+        <label class="mute small" style="display:flex;flex-direction:column">Имя<input id="eName"></label>
+        <label class="mute small" style="display:flex;flex-direction:column">Логин (латиницей)<input id="eLogin"></label>
+        <label class="mute small" style="display:flex;flex-direction:column">Пароль<input id="ePw"></label>
+        <label class="mute small" style="display:flex;flex-direction:column">Роль<select id="eRole"><option value="staff">сотрудник</option><option value="admin">руководитель</option></select></label>
+        <button id="addEmp">Добавить</button>
+      </div>
+      <div id="empMsg" class="note"></div>
+    </div>
+  </div></div>
+</div>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

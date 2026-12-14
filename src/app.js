@@ -17,7 +17,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
 const DOMAIN = '@tg-kpi.app';
-const VERSION = '2026-12-14.10';
+const VERSION = '2026-12-14.11';
 const loginToEmail = (l) => l.trim().toLowerCase().replace(/\s+/g, '') + DOMAIN;
 const nowSec = () => Math.floor(Date.now() / 1000);
 const pad = (n) => (n < 10 ? '0' : '') + n;
@@ -841,7 +841,12 @@ function quoteOf(id) {
 
 function mediaHtml(m) {
   const id = esc(it_mkey(m));
-  if (m.photo) return `<div class="media photo" data-media="${id}"><div class="ph">📷 загрузка…</div></div>`;
+  if (m.photo) {
+    const big = (m.photo.sizes || []).filter((x) => x.w).sort((a, b) => b.w * b.h - a.w * a.h)[0];
+    let w = 320, h = 240;
+    if (big) { const k = Math.min(360 / big.w, 400 / big.h, 1.5); w = Math.round(big.w * k); h = Math.round(big.h * k); }
+    return `<div class="media photo" data-media="${id}" style="width:${w}px;max-width:100%;aspect-ratio:${w}/${h}"><div class="ph shimmer"></div></div>`;
+  }
   if (m.sticker) return `<div class="media sticker" data-media="${id}"><div class="ph">стикер</div></div>`;
   if (m.voice || m.audio) {
     const d = m.document; const a = (d.attributes || []).find((x) => x.className === 'DocumentAttributeAudio');
@@ -963,8 +968,9 @@ function hydrateMedia(el) {
     const animated = m.sticker && /tgsticker|webm/.test((m.document && m.document.mimeType) || '');
     if (animated) { el.innerHTML = '<div class="ph">стикер</div>'; return; }
     getMedia(mk).then((r) => {
-      el.innerHTML = `<img src="${r.url}" alt="">` + (m.photo ? '<button class="save" title="Сохранить">⬇</button>' : '');
-      const img = el.querySelector('img'); img.onclick = () => openViewer(r);
+      el.innerHTML = `<img src="${r.url}" alt="" draggable="false">` + (m.photo ? '<button class="save" title="Сохранить">⬇</button>' : '');
+      const img = el.querySelector('img'); img.onclick = () => openViewer(r, mk);
+      el.classList.add('loaded');
       img.onload = () => { if (stick) $('msgs').scrollTop = $('msgs').scrollHeight; };
       const s = el.querySelector('.save'); if (s) s.onclick = (e) => { e.stopPropagation(); saveAs(r); };
     }).catch(() => { el.innerHTML = '<div class="ph">не удалось загрузить</div>'; });
@@ -992,15 +998,46 @@ function hydrateMedia(el) {
     b.onclick = async () => { b.textContent = 'Загружаю…'; try { saveAs(await getMedia(mk)); b.textContent = 'Скачать'; } catch (e) { b.textContent = 'Ошибка'; } };
   }
 }
-function openViewer(r) {
+/* просмотр фото: на весь экран, листание стрелками, увеличение по клику */
+let vList = [], vIdx = 0, vZoom = false;
+function openViewer(r, mk) {
+  vList = chatMsgs.filter((m) => m.photo).map((m) => it_mkey(m));
+  vIdx = Math.max(0, vList.indexOf(mk));
   $('viewer').classList.remove('hidden');
-  $('viewerImg').src = r.url;
-  $('viewerInfo').textContent = '';
-  $('viewerImg').onload = () => { $('viewerInfo').textContent = $('viewerImg').naturalWidth + '×' + $('viewerImg').naturalHeight + ' · ' + size(r.bytes || 0) + (r.how ? ' · ' + r.how : ''); };
-  $('viewerSave').onclick = (e) => { e.stopPropagation(); saveAs(r); };
+  requestAnimationFrame(() => $('viewer').classList.add('show'));
+  showViewer(r, mk);
 }
-$('viewer').onclick = () => $('viewer').classList.add('hidden');
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('viewer').classList.add('hidden'); });
+function showViewer(r, mk) {
+  vZoom = false; $('viewer').classList.remove('zoom');
+  const img = $('viewerImg');
+  img.classList.remove('in'); img.src = r.url;
+  img.onload = () => { img.classList.add('in'); $('viewerInfo').textContent = img.naturalWidth + '×' + img.naturalHeight + ' · ' + size(r.bytes || 0); };
+  const m = findMsg(mk);
+  $('viewerCap').textContent = m ? ((m.out ? 'Вы' : titleOf(m.sender)) + ' · ' + dayLabel(m.date) + ' ' + hm(m.date)) : '';
+  $('vCount').textContent = vList.length > 1 ? (vIdx + 1) + ' из ' + vList.length : '';
+  $('vPrev').classList.toggle('hidden', vIdx <= 0);
+  $('vNext').classList.toggle('hidden', vIdx >= vList.length - 1);
+  $('viewerSave').onclick = (e) => { e.stopPropagation(); saveAs(r); };
+  $('viewerOpen').onclick = (e) => { e.stopPropagation(); window.open(r.url, '_blank'); };
+}
+async function stepViewer(d) {
+  const ni = vIdx + d; if (ni < 0 || ni >= vList.length) return;
+  vIdx = ni; const mk = vList[ni];
+  try { showViewer(await getMedia(mk), mk); } catch (e) {}
+}
+function closeViewer() { $('viewer').classList.remove('show'); setTimeout(() => $('viewer').classList.add('hidden'), 150); }
+$('viewer').onclick = (e) => { if (e.target.id === 'viewer' || e.target.id === 'vStage') closeViewer(); };
+$('viewerImg').onclick = (e) => { e.stopPropagation(); vZoom = !vZoom; $('viewer').classList.toggle('zoom', vZoom); };
+$('viewerClose').onclick = (e) => { e.stopPropagation(); closeViewer(); };
+$('vPrev').onclick = (e) => { e.stopPropagation(); stepViewer(-1); };
+$('vNext').onclick = (e) => { e.stopPropagation(); stepViewer(1); };
+document.addEventListener('keydown', (e) => {
+  if ($('viewer').classList.contains('hidden')) return;
+  if (e.key === 'Escape') closeViewer();
+  if (e.key === 'ArrowLeft') stepViewer(-1);
+  if (e.key === 'ArrowRight') stepViewer(1);
+});
+
 
 /* ---------------- вложения и голосовые ---------------- */
 let pending = [];   // File[]

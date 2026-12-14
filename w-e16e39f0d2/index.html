@@ -129,9 +129,6 @@
   .recdot{width:10px;height:10px;border-radius:50%;background:#e53935;animation:bl 1s infinite;align-self:center}
   #recBar{align-items:center}
   @keyframes bl{50%{opacity:.2}}
-  #viewer{position:fixed;inset:0;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;z-index:50}
-  #viewer img{max-width:92vw;max-height:88vh}
-  #viewer button{position:absolute;top:16px;right:16px}
   .pad{padding:16px}
   #mineList{overflow:auto;flex:1}
   .badge{background:#e53935;color:#fff;border-radius:999px;padding:0 6px;font-size:11px}
@@ -179,6 +176,61 @@
   .login{border-top:4px solid var(--brand)}
   #updBar{background:#f59e0b}
   @media (prefers-color-scheme:dark){#msgs{background:#0d1410}.msg.out{background:#1d4a32}}
+  /* ===== полировка интерфейса ===== */
+  button,a,.qi,.chip,input,textarea,select,.msg,.media img,.seg button{transition:background-color .15s ease,color .15s ease,border-color .15s ease,box-shadow .15s ease,transform .1s ease,opacity .15s ease}
+  button:hover:not(:disabled){filter:brightness(1.08);box-shadow:0 2px 8px rgba(1,117,70,.25)}
+  button:active:not(:disabled){transform:scale(.97)}
+  button.ghost:hover:not(:disabled){background:rgba(1,117,70,.08);border-color:var(--acc);box-shadow:none;filter:none}
+  header button.ghost:hover:not(:disabled){background:rgba(255,255,255,.14);border-color:#fff}
+  header .tabs button:hover{background:rgba(255,255,255,.12);box-shadow:none;filter:none}
+  button.icon{border-radius:50%;width:40px;height:40px;display:inline-flex;align-items:center;justify-content:center}
+  button.icon:hover:not(:disabled){background:rgba(1,117,70,.1);box-shadow:none;filter:none}
+  :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+  input:focus,textarea:focus,select:focus{outline:none;border-color:var(--acc);box-shadow:0 0 0 3px rgba(1,117,70,.15)}
+  .card{box-shadow:0 1px 3px rgba(0,0,0,.04),0 6px 24px rgba(0,0,0,.04)}
+  .seg button:hover{color:var(--ink);box-shadow:none;filter:none}
+  .seg button.on{box-shadow:0 1px 3px rgba(0,0,0,.12)}
+  .qi{position:relative;border-bottom-color:transparent;margin:2px 6px;border-radius:10px}
+  .qi:hover{background:rgba(1,117,70,.06);filter:none}
+  .qi.sel{outline:none;background:rgba(1,117,70,.12)}
+  .qi.sel::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:3px;background:var(--brand)}
+  .qi.yel{background:var(--yel)} .qi.red{background:var(--red)}
+  .qi.yel.sel,.qi.red.sel{box-shadow:inset 0 0 0 2px var(--brand)}
+  .ava{box-shadow:0 1px 2px rgba(0,0,0,.15)}
+  .msg .rbtn{opacity:0;display:block;transform:scale(.8)}
+  .msg:hover .rbtn{opacity:1;transform:scale(1)}
+  .msg .rbtn:hover{background:var(--brand);color:#fff}
+  .chip:hover{border-color:var(--acc)}
+  a{text-decoration:none} a:hover{text-decoration:underline}
+  ::-webkit-scrollbar{width:8px;height:8px} ::-webkit-scrollbar-thumb{background:rgba(0,0,0,.15);border-radius:8px} ::-webkit-scrollbar-thumb:hover{background:rgba(0,0,0,.28)} ::-webkit-scrollbar-track{background:transparent}
+  /* превью фото в чате */
+  .msg:has(.media.photo){padding:3px}
+  .msg:has(.media.photo) .txt,.msg:has(.media.photo) .who,.msg:has(.media.photo) .quote{margin-left:6px;margin-right:6px}
+  .msg:has(.media.photo) .tm{margin-right:6px}
+  .media.photo{border-radius:10px;overflow:hidden;background:rgba(0,0,0,.06)}
+  .media.photo img{width:100%;height:100%;max-height:none;object-fit:cover;border-radius:10px;cursor:zoom-in}
+  .media.photo img:hover{transform:scale(1.02)}
+  .media.photo .save{opacity:0}
+  .media.photo:hover .save{opacity:1}
+  .media.photo .ph{min-width:0;min-height:0;width:100%;height:100%}
+  .shimmer{background:linear-gradient(90deg,rgba(0,0,0,.05) 0%,rgba(0,0,0,.1) 50%,rgba(0,0,0,.05) 100%);background-size:200% 100%;animation:shim 1.2s infinite linear}
+  @keyframes shim{0%{background-position:200% 0}100%{background-position:-200% 0}}
+  /* просмотр фото */
+  #viewer{position:fixed;inset:0;z-index:50;background:rgba(10,14,12,.96);backdrop-filter:blur(8px);display:flex;flex-direction:column;opacity:0;transition:opacity .15s}
+  #viewer.show{opacity:1}
+  .vbar{display:flex;align-items:center;gap:12px;padding:10px 16px;color:#fff;font-size:14px}
+  .vbar .sp{flex:1}
+  .vbtn{background:rgba(255,255,255,.1);color:#fff;width:40px;height:40px;border-radius:50%;padding:0;font-size:17px}
+  .vbtn:hover:not(:disabled){background:rgba(255,255,255,.22);box-shadow:none}
+  #vStage{flex:1;display:flex;align-items:center;justify-content:center;overflow:auto;padding:0 70px 40px}
+  #viewerImg{max-width:100%;max-height:calc(100vh - 120px);border-radius:6px;cursor:zoom-in;opacity:0;transform:scale(.97);transition:opacity .2s,transform .2s;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+  #viewerImg.in{opacity:1;transform:none}
+  #viewer.zoom #vStage{align-items:flex-start;justify-content:flex-start}
+  #viewer.zoom #viewerImg{max-width:none;max-height:none;cursor:zoom-out}
+  .varrow{position:absolute;top:50%;transform:translateY(-50%);width:52px;height:52px;border-radius:50%;background:rgba(255,255,255,.1);color:#fff;font-size:30px;line-height:1;padding:0}
+  .varrow:hover:not(:disabled){background:rgba(255,255,255,.22);box-shadow:none}
+  #vPrev{left:12px} #vNext{right:12px}
+  #viewerInfo{bottom:10px}
 </style>
 </head>
 <body>
@@ -267,7 +319,16 @@
       </div>
     </div>
   </div>
-  <div id="viewer" class="hidden"><img id="viewerImg" alt=""><button id="viewerSave">⬇ Сохранить</button><div id="viewerInfo"></div></div>
+  <div id="viewer" class="hidden">
+    <div class="vbar"><span id="viewerCap"></span><span id="vCount" class="mute"></span><span class="sp"></span>
+      <button class="vbtn" id="viewerOpen" title="Открыть в новой вкладке">↗</button>
+      <button class="vbtn" id="viewerSave" title="Сохранить">⬇</button>
+      <button class="vbtn" id="viewerClose" title="Закрыть (Esc)">✕</button></div>
+    <div id="vStage"><img id="viewerImg" alt="" draggable="false"></div>
+    <button class="varrow" id="vPrev" title="Предыдущее (←)">‹</button>
+    <button class="varrow" id="vNext" title="Следующее (→)">›</button>
+    <div id="viewerInfo"></div>
+  </div>
 
   <div id="tab_tg" class="hidden scroll"><div class="pad">
     <div class="card">
@@ -327,7 +388,7 @@
   </div></div>
 </div>
 
-<script src="config.js?v=10"></script>
-<script src="app.js?v=10"></script>
+<script src="config.js?v=11"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>

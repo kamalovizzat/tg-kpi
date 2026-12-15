@@ -322,6 +322,86 @@
   .ava.img{background-size:cover;background-position:center;color:transparent}
   .roster{display:flex;gap:18px;flex-wrap:wrap;margin:6px 0 10px;font-size:14px}
   .roster div{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 12px}
+  /* v18: clean sidebar */
+  .qh{padding:12px 10px 0;border-bottom:1px solid var(--line)}
+  .srow{display:flex;gap:6px;align-items:center}
+  .sbox{flex:1;min-width:0;display:flex;align-items:center;background:var(--bg);border:1px solid transparent;border-radius:999px;padding:0 12px;transition:border-color .25s var(--ease),background-color .25s var(--ease)}
+  .sbox:focus-within{border-color:var(--acc);background:var(--card)}
+  .sbox .si{color:var(--mute);display:flex}
+  .sbox input{border:0!important;background:transparent;flex:1;min-width:0;padding:9px 8px;box-shadow:none!important;font-size:14px}
+  .accsel{background:var(--bg);color:var(--ink);border-radius:999px;padding:8px 12px;display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:600;max-width:160px}
+  .accsel span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .accsel i,#accMenu i{width:9px;height:9px;min-width:9px;border-radius:50%;background:var(--c,var(--brand))}
+  .accsel .car{color:var(--mute);font-size:11px}
+  .accsel:hover:not(:disabled){background:rgba(1,117,70,.1);box-shadow:none;filter:none}
+  #accMenu{left:auto;right:0;min-width:220px}
+  #accMenu .mitem{align-items:center;gap:10px}
+  #accMenu .mitem.on{background:rgba(1,117,70,.1);font-weight:600}
+  .iconbtn{background:transparent;color:var(--mute);border-radius:50%;width:36px;height:36px;min-width:36px;padding:0;display:inline-flex;align-items:center;justify-content:center}
+  .iconbtn:hover:not(:disabled){background:rgba(1,117,70,.1);color:var(--brand);box-shadow:none;filter:none}
+  .tabs2{display:flex;position:relative;margin-top:8px}
+  .tabs2 button{flex:1;background:transparent;color:var(--mute);font-weight:600;font-size:14px;padding:10px 4px 11px;border-radius:10px 10px 0 0;display:inline-flex;gap:6px;justify-content:center;align-items:center}
+  .tabs2 button:hover:not(:disabled){background:rgba(1,117,70,.06);color:var(--ink);box-shadow:none;filter:none;transform:none}
+  .tabs2 button.on{color:var(--brand)}
+  .tabs2 .ink{position:absolute;bottom:0;left:0;width:0;height:3px;border-radius:3px 3px 0 0;background:var(--brand);transition:left .3s var(--ease),width .3s var(--ease)}
+  .tabs2 .badge{font-size:11px;min-width:18px;text-align:center;padding:1px 6px}
+  .tabs2 .badge.gray{background:#b5bdb9}
+  #mineSum:not(:empty){padding:8px 6px 4px}
+  #qMsg:empty{display:none}
+  .ql>div:not(.qh){padding:4px 0}
+  .qi{display:flex;gap:11px;align-items:center;padding:8px 10px;margin:1px 6px;border-radius:12px;border:0}
+  .qi:hover{transform:none}
+  .qi.yel,.qi.red{background:transparent}
+  .qi.yel.sel,.qi.red.sel{box-shadow:none;background:rgba(1,117,70,.12)}
+  .qa{position:relative;flex:none}
+  .qa .ava{width:48px;height:48px;min-width:48px;font-size:16px;margin:0}
+  .accdot{position:absolute;right:-1px;bottom:-1px;width:14px;height:14px;border-radius:50%;background:var(--c);border:2.5px solid var(--card)}
+  .qb{flex:1;min-width:0}
+  .qb .qt{display:flex;gap:6px;align-items:center}
+  .qb .qt b{flex:1;min-width:0;font-weight:600;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .qb .qt .gi{display:inline-flex;vertical-align:-2px;margin-right:4px;color:var(--mute)}
+  .qb .wait{font-size:12px;color:var(--mute)}
+  .qi.yel .wait,.qi.red .wait{color:#fff;font-weight:700;border-radius:999px;padding:1px 7px}
+  .qi.yel .wait{background:#e0a400} .qi.red .wait{background:#dc2626}
+  .qb .qp{display:flex;gap:6px;align-items:center;margin-top:2px;font-size:14px}
+  .qb .pv{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mute)}
+  .qb .accn{font-weight:600;font-size:12px;color:var(--c);margin-right:5px}
+  .qb .cnt{margin:0;min-width:21px;text-align:center;padding:2px 6px;font-size:12px;font-weight:700}
+  .qb .qc{margin-top:4px;display:flex;flex-wrap:wrap;gap:4px}
+  /* v18: chat extras */
+  .menu.up{top:auto;bottom:calc(100% + 10px);right:-60px;transform-origin:bottom right;width:350px;padding:0;overflow:hidden}
+  .etabs{display:flex;border-bottom:1px solid var(--line)}
+  .etabs button{flex:1;background:transparent;color:var(--mute);font-weight:600;padding:9px;border-radius:0}
+  .etabs button.on{color:var(--brand);box-shadow:inset 0 -2px 0 var(--brand)}
+  .egrid{height:300px;overflow:auto;padding:6px 8px;display:grid;grid-template-columns:repeat(8,1fr);gap:2px;align-content:start}
+  .egrid h6{grid-column:1/-1;margin:8px 4px 2px;font-size:12px;color:var(--mute);font-weight:600}
+  .egrid .e{background:transparent;font-size:24px;padding:4px 0;border-radius:8px;line-height:1.2}
+  .egrid .e:hover{background:rgba(1,117,70,.1);box-shadow:none;filter:none;transform:scale(1.15)}
+  .egrid.st{grid-template-columns:repeat(4,1fr)}
+  .egrid .stk{background:transparent;padding:4px;border-radius:10px;height:76px;display:flex;align-items:center;justify-content:center}
+  .egrid .stk img{max-width:68px;max-height:68px}
+  .egrid .stk:hover{background:rgba(1,117,70,.1);box-shadow:none;filter:none}
+  .egrid .emptyst{grid-column:1/-1;color:var(--mute);text-align:center;padding:30px 10px;font-size:13px}
+  .msg.in.ga{margin-left:44px}
+  .mava{position:absolute;left:-44px;bottom:0}
+  .mava .ava{width:36px;height:36px;min-width:36px;font-size:13px;margin:0}
+  .unreadSep{text-align:center;margin:10px -8%;background:rgba(255,255,255,.55);color:var(--brand);font-weight:600;font-size:13px;padding:4px}
+  @media (prefers-color-scheme:dark){.unreadSep{background:rgba(0,0,0,.3)}}
+  .wp{border-left:3px solid var(--brand);padding:4px 9px;margin:4px 0 2px;border-radius:4px;background:rgba(1,117,70,.07);font-size:13px;max-width:420px}
+  .wp b{display:block;color:var(--brand);font-size:12.5px}
+  .wp .wt{font-weight:600}
+  .wp .wd{color:var(--ink);opacity:.8;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  .media.video .ph.thumb{min-height:200px;min-width:260px;cursor:pointer;position:relative}
+  .media.video .play{width:54px;height:54px;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;font-size:22px;padding:0;border:0}
+  .media.video .play:hover{background:var(--brand);transform:scale(1.08)}
+  .media.video .vinfo{position:absolute;left:8px;top:8px;background:rgba(0,0,0,.5);color:#fff;border-radius:8px;padding:1px 7px;font-size:12px;text-shadow:none}
+  .media.round .ph.thumb,.media.round video{width:220px;height:220px;min-width:0;border-radius:50%;object-fit:cover}
+  .spd{background:var(--bg);color:var(--brand);font-weight:700;font-size:12px;border-radius:999px;padding:3px 9px;min-width:42px}
+  .msg.picked{box-shadow:0 0 0 2px var(--brand);background-image:linear-gradient(rgba(1,117,70,.1),rgba(1,117,70,.1))}
+  #msgs.selecting .msg{cursor:pointer}
+  #msgs.selecting .rbtn{display:none!important}
+  #selBar{align-items:center}
+  .media.video .ph{background-color:#1f2a24}
 </style>
 </head>
 <body>
@@ -377,12 +457,23 @@
   <div id="tab_queue">
     <div class="ql">
       <div class="qh">
-        <div id="accBar" class="accbar hidden"></div>
-        <div class="seg"><button data-mode="queue" class="on">New <span id="newCount" class="badge"></span></button><button data-mode="mine">Mine <span id="mineCount" class="badge gray"></span></button><button data-mode="groups">Groups <span id="groupCount" class="badge gray"></span></button><button data-mode="all">All</button></div>
-        <div id="queueBox"><div class="row small mute" style="justify-content:space-between;margin-top:8px"><span>Unclaimed requests, longest waiting first</span><a href="#" id="rescan">refresh</a></div></div>
-        <div id="mineBox" class="hidden"><div id="mineSum" class="small" style="margin-top:8px"></div></div>
-        <div id="groupBox" class="hidden"><input id="groupSearch" placeholder="Search groups" style="width:100%;margin-top:8px"><div class="small mute" style="margin-top:6px">All group messages. Group messages also arrive in “New”. Not for you: “Skip”. For you: “Take” and reply. <span class="cnt at">@</span> = you were mentioned</div></div>
-        <div id="allBox" class="hidden"><input id="chatSearch" placeholder="Search by name" style="width:100%;margin-top:8px"></div>
+        <div class="srow">
+          <div class="sbox"><span class="si"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span><input id="sideSearch" placeholder="Search" autocomplete="off"></div>
+          <div class="menuwrap hidden" id="accWrap"><button class="accsel" id="accSel" title="Telegram account"><i id="accSelDot"></i><span id="accSelName">All accounts</span><span class="car">▾</span></button><div class="menu" id="accMenu"></div></div>
+          <button class="iconbtn" id="rescan" title="Refresh New"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button>
+        </div>
+        <div class="tabs2" id="tabs2">
+          <button data-mode="queue" class="on" title="Unclaimed requests, longest waiting first">New<span id="newCount" class="badge"></span></button>
+          <button data-mode="mine" title="Everything you took this shift">Mine<span id="mineCount" class="badge gray"></span></button>
+          <button data-mode="groups" title="All groups. Not for you: Skip. For you: Take and reply. Red @ = you were mentioned">Groups<span id="groupCount" class="badge gray"></span></button>
+          <button data-mode="all" title="All chats of the Telegram accounts">All</button>
+          <span class="ink" id="tabInk"></span>
+        </div>
+        <div id="queueBox" class="hidden"></div>
+        <div id="mineBox" class="hidden"><div id="mineSum" class="small"></div></div>
+        <div id="groupBox" class="hidden"></div>
+        <div id="allBox" class="hidden"></div>
+        <div id="accBar" class="hidden"></div>
         <div id="qMsg" class="note small mute"></div>
       </div>
       <div id="queueList"></div>
@@ -422,9 +513,12 @@
             <button class="icon" id="attachBtn" title="Attach photo or file">📎</button>
             <input type="file" id="fileInput" multiple class="hidden">
             <textarea id="replyText" rows="1" placeholder="Message… (Enter to send, Shift+Enter for new line, you can paste a screenshot)"></textarea>
+            <div class="menuwrap"><button class="icon" id="emojiBtn" title="Emoji and stickers"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><path d="M8 14.5a5 5 0 0 0 8 0"/><circle cx="9" cy="10" r=".8" fill="currentColor"/><circle cx="15" cy="10" r=".8" fill="currentColor"/></svg></button>
+              <div class="menu up" id="emojiPanel"><div class="etabs"><button data-et="emoji" class="on">Emoji</button><button data-et="stickers">Stickers</button></div><div id="emojiGrid" class="egrid"></div></div></div>
             <button class="icon" id="micBtn" title="Record voice message">🎤</button>
             <button id="sendBtn">Send</button>
           </div>
+          <div id="selBar" class="reply hidden"><b id="selCnt">0 selected</b><span style="flex:1"></span><button class="ghost" id="selCopy">Copy</button><button class="ghost" id="selDel">Delete</button><button id="selFwd">Forward</button><button class="ghost" id="selCancel">Cancel</button></div>
           <div id="recBar" class="reply hidden"><span class="recdot"></span><b id="recTime">0:00</b><span class="mute">Recording voice message…</span><span style="flex:1"></span><button class="ghost" id="recCancel">Cancel</button><button id="recSend">Send</button></div>
         </div>
         <div class="dropHint">Drop to attach</div>
@@ -438,6 +532,7 @@
     <button class="mitem" data-act="edit">✏️ Edit</button>
     <button class="mitem" data-act="pin">📌 Pin</button>
     <button class="mitem" data-act="fwd">↪ Forward</button>
+    <button class="mitem" data-act="select">☑ Select</button>
     <button class="mitem" data-act="save">⬇ Save file</button>
     <button class="mitem danger" data-act="del">🗑 Delete</button>
   </div>

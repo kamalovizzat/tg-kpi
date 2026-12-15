@@ -320,6 +320,8 @@
   #fwdList .fi2:hover{background:rgba(1,117,70,.08)}
   .chstat{color:var(--brand)}
   .ava.img{background-size:cover;background-position:center;color:transparent}
+  .roster{display:flex;gap:18px;flex-wrap:wrap;margin:6px 0 10px;font-size:14px}
+  .roster div{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 12px}
 </style>
 </head>
 <body>
@@ -509,6 +511,7 @@
         <label class="mute small" style="display:flex;flex-direction:column">Login (Latin letters)<input id="eLogin"></label>
         <label class="mute small" style="display:flex;flex-direction:column">Password<input id="ePw"></label>
         <label class="mute small" style="display:flex;flex-direction:column">Role<select id="eRole"><option value="staff">employee</option><option value="admin">manager</option></select></label>
+        <label class="mute small" style="display:flex;flex-direction:column">Shift<select id="eShift"><option value="">any shift</option><option value="Morning">Morning 07–15</option><option value="Day">Day 15–23</option><option value="Night">Night 23–07</option></select></label>
         <button id="addEmp">Add</button>
       </div>
       <div id="empMsg" class="note"></div>
@@ -516,7 +519,7 @@
   </div></div>
 </div>
 
-<script src="config.js?v=17"></script>
-<script src="app.js?v=17"></script>
+<script src="config.js?v=18"></script>
+<script src="app.js?v=18"></script>
 </body>
 </html>

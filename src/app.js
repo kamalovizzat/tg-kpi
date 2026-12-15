@@ -17,7 +17,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
 const DOMAIN = '@tg-kpi.app';
-const VERSION = '2026-12-15.17';
+const VERSION = '2026-12-15.18';
 const loginToEmail = (l) => l.trim().toLowerCase().replace(/\s+/g, '') + DOMAIN;
 const nowSec = () => Math.floor(Date.now() / 1000);
 const pad = (n) => (n < 10 ? '0' : '') + n;
@@ -185,7 +185,7 @@ function startApp() {
     renderQueue(); if (me.role === 'admin') renderEmployees();
   }, () => {}));
   if (me.role !== 'admin') unsub.push(onSnapshot(doc(db, 'employees', me.uid), (s) => {   // руководитель может поменять часть
-    countReads(s); if (s.exists()) { me = { ...me, ...s.data(), uid: me.uid }; renderQueue(); $('mePart').textContent = partLabel(me.part); }
+    countReads(s); if (s.exists()) { me = { ...me, ...s.data(), uid: me.uid }; renderQueue(); $('mePart').textContent = partLabel(me.part); tick(); }
   }, () => {}));
   unsub.push(onSnapshot(doc(db, 'config', 'telegram'), (s) => {
     tgApi = s.exists() ? s.data() : null;
@@ -225,8 +225,17 @@ setInterval(checkUpdate, 60 * 1000); setTimeout(checkUpdate, 5000);
 function tick() {
   if (me && db) watchMine();
   const s = shiftOf(Date.now());
-  $('shiftNow').textContent = 'Shift: ' + s.name;
+  const my = me && me.shift;
+  $('shiftNow').textContent = 'Shift: ' + s.name + (my && my !== s.name ? ' · yours: ' + shiftLabel(my) : '');
+  $('shiftNow').classList.toggle('warnbg', !!(my && my !== s.name));
 }
+const SHIFT_HOURS = { Morning: '07–15', Day: '15–23', Night: '23–07' };
+const shiftLabel = (n) => (n ? n + ' ' + SHIFT_HOURS[n] : 'any');
+function shiftSelect(uid, cur) {
+  return '<select data-shift="' + uid + '"><option value=""' + (!cur ? ' selected' : '') + '>any shift</option>' +
+    SHIFTS.map((x) => '<option value="' + x.name + '"' + (cur === x.name ? ' selected' : '') + '>' + shiftLabel(x.name) + '</option>').join('') + '</select>';
+}
+const empShiftByName = (n) => { const e = Object.values(employees || {}).find((x) => x.name === n); return e && e.shift ? e.shift : ''; };
 setInterval(() => { if (me) { tick(); renderQueue(); } }, 15000);
 
 document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => tab(b.dataset.tab); });
@@ -1618,12 +1627,16 @@ function partSelect(uid, cur) {
 function renderEmployees() {
   $('splitParts').value = String(split.parts || 1); $('splitOver').value = String(split.overflowMin || 10);
   const list = Object.entries(employees).sort((a, b) => (a[1].name || '').localeCompare(b[1].name || ''));
-  $('empList').innerHTML = '<table><tr><th>Name</th><th>Login</th><th>Role</th><th>Chats</th><th>Status</th><th></th></tr>' + list.map(([uid, e]) =>
-    `<tr><td>${esc(e.name)}</td><td>${esc(e.login)}</td><td>${e.role === 'admin' ? 'manager' : 'employee'}</td><td>${partSelect(uid, e.part || 0)}</td>
+  const roster = SHIFTS.map((x) => '<div><b>' + shiftLabel(x.name) + ':</b> ' + (esc(list.filter(([, e]) => e.shift === x.name && e.active !== false).map(([, e]) => e.name).join(', ')) || '<span class="mute">nobody</span>') + '</div>').join('');
+  $('empList').innerHTML = '<div class="roster">' + roster + '</div><table><tr><th>Name</th><th>Login</th><th>Role</th><th>Shift</th><th>Chats</th><th>Status</th><th></th></tr>' + list.map(([uid, e]) =>
+    `<tr><td>${esc(e.name)}</td><td>${esc(e.login)}</td><td>${e.role === 'admin' ? 'manager' : 'employee'}</td><td>${shiftSelect(uid, e.shift || '')}</td><td>${partSelect(uid, e.part || 0)}</td>
      <td>${e.active === false ? '<span class="warn">disabled</span>' : '<span class="ok">active</span>'}</td>
      <td>${uid === me.uid ? '' : `<a href="#" data-u="${uid}">${e.active === false ? 'enable' : 'disable'}</a>`}</td></tr>`).join('') + '</table>';
   $('empList').querySelectorAll('select[data-part]').forEach((sel) => {
     sel.onchange = async () => { try { await updateDoc(doc(db, 'employees', sel.dataset.part), { part: +sel.value }); if (sel.dataset.part === me.uid) { me.part = +sel.value; renderQueue(); } } catch (x) { alert(friendly(x)); } };
+  });
+  $('empList').querySelectorAll('select[data-shift]').forEach((sel) => {
+    sel.onchange = async () => { try { await updateDoc(doc(db, 'employees', sel.dataset.shift), { shift: sel.value }); if (sel.dataset.shift === me.uid) { me.shift = sel.value; tick(); } } catch (x) { alert(friendly(x)); } };
   });
   $('empList').querySelectorAll('a[data-u]').forEach((a) => {
     a.onclick = async (ev) => { ev.preventDefault(); const e = employees[a.dataset.u]; try { await updateDoc(doc(db, 'employees', a.dataset.u), { active: e.active === false }); } catch (x) { alert(friendly(x)); } };
@@ -1645,7 +1658,7 @@ $('addEmp').onclick = async () => {
     const sec = initializeApp(cfg, 'add-' + Date.now());
     const cred = await createUserWithEmailAndPassword(getAuth(sec), loginToEmail(l), p);
     await signOut(getAuth(sec));
-    await setDoc(doc(db, 'employees', cred.user.uid), { name, login: l.toLowerCase(), role: $('eRole').value, active: true, created: Date.now() });
+    await setDoc(doc(db, 'employees', cred.user.uid), { name, login: l.toLowerCase(), role: $('eRole').value, shift: $('eShift').value, active: true, created: Date.now() });
     $('eName').value = ''; $('eLogin').value = ''; $('ePw').value = '';
     note('empMsg', 'Done. Give the employee the login “' + esc(l.toLowerCase()) + '” and the password.');
   } catch (e) { note('empMsg', friendly(e), true); }
@@ -1673,6 +1686,7 @@ $('repBtn').onclick = async () => {
   } catch (e) { note('repMsg', friendly(e), true); }
 };
 
+function offShift(rows, sh) { return rows.filter((r) => { const t = r.claimAt || r.requestAt; return t && shiftOf(t).name !== sh; }).length; }
 function avg(a) { return a.length ? a.reduce((x, y) => x + y, 0) / a.length : null; }
 function stats(rows) {
   const fin = rows.filter((r) => r.state === 'done');
@@ -1692,7 +1706,7 @@ function renderReport(rows, callRows, skipRows) {
   const by = (f) => { const m = {}; rows.forEach((r) => { (m[f(r)] = m[f(r)] || []).push(r); }); return m; };
   const emp = by((r) => r.name);
   let h = '<p class="small mute">Time to reply: from the driver’s first message to the first reply. Work time: from “Take” to “Done”.</p>';
-  h += '<h3>By employee</h3><table>' + HEAD + Object.keys(emp).sort().map((n) => statRow(esc(n), stats(emp[n]))).join('') + statRow('<b>Total</b>', stats(rows)) + '</table>';
+  h += '<h3>By employee</h3><table>' + HEAD + Object.keys(emp).sort().map((n) => statRow(esc(n) + (empShiftByName(n) ? '<div class="mute small">' + esc(shiftLabel(empShiftByName(n))) + (offShift(emp[n], empShiftByName(n)) ? ' · ' + offShift(emp[n], empShiftByName(n)) + ' outside own shift' : '') + '</div>' : ''), stats(emp[n]))).join('') + statRow('<b>Total</b>', stats(rows)) + '</table>';
   const sh = by((r) => r.doneShift || (r.shiftDay + '_' + r.shift));
   h += '<h3>By shift</h3><table>' + HEAD.replace('<th></th>', '<th>Shift</th>') + Object.keys(sh).sort().map((n) => {
     const who = [...new Set(sh[n].map((r) => r.name))].join(', ');
@@ -1720,5 +1734,5 @@ function renderReport(rows, callRows, skipRows) {
 
 /* тестовый доступ только при локальной проверке */
 if (location.hostname === '127.0.0.1' && /[?&]test/.test(location.search)) {
-  window.__t = { setSplit: (p, mp) => { split = { parts: p, overflowMin: 10 }; me.part = mp; renderQueue(); }, accBar: renderAccBar, queue, live, ring: (id, r) => { ringing[id] = r; renderCalls(); }, claims: () => claims, setDone: (d) => { myTasks = d; myShiftKey = 'x'; renderMine(); }, setMe: (m) => { me = m; show('scrApp'); tab('queue'); }, openChat, renderQueue, saved: (a) => { saved = a; } };
+  window.__t = { setSplit: (p, mp) => { split = { parts: p, overflowMin: 10 }; me.part = mp; renderQueue(); }, accBar: renderAccBar, queue, live, ring: (id, r) => { ringing[id] = r; renderCalls(); }, claims: () => claims, setDone: (d) => { myTasks = d; myShiftKey = 'x'; renderMine(); }, setMe: (m) => { me = m; show('scrApp'); tab('queue'); }, openChat, renderQueue, saved: (a) => { saved = a; }, emps: (e) => { employees = e; $("adminTab").classList.remove('hidden'); tab('admin'); renderEmployees(); } };
 }

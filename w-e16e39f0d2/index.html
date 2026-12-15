@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#017546">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <title>LOGIX</title>
 <link rel="icon" href="favicon.png">
 <style>
@@ -445,6 +447,59 @@
   .chart .dot.on{opacity:1;transform:scale(1.35);background:var(--brand)}
   .chart{cursor:crosshair}
   .pinic{color:#9aa5a0;display:inline-flex;transform:rotate(45deg)}
+  /* v25: mobile */
+  .back{display:none}
+  @media (max-width:760px){
+    header{padding:6px 10px;gap:6px;height:52px}
+    header .brand span,header .brand b{font-size:15px}
+    header .tabs{margin-left:2px;gap:0;overflow-x:auto;scrollbar-width:none;flex:1;min-width:0}
+    header .tabs::-webkit-scrollbar{display:none}
+    header .tabs button{padding:6px 9px;font-size:14px;white-space:nowrap}
+    header .sp{display:none}
+    #tab_queue,.scroll{height:calc(100dvh - 52px)}
+    .ql{width:100%;min-width:0;border-right:0}
+    #tab_queue .cp{display:none}
+    body.chatOpen #tab_queue .ql{display:none}
+    body.chatOpen #tab_queue .cp{display:flex;width:100%}
+    body.chatOpen header{display:none}
+    body.chatOpen #tab_queue{height:100dvh}
+    .back{display:inline-flex;margin-left:-6px}
+    .ch{padding:6px 8px;gap:6px;flex-wrap:nowrap}
+    .ch .t{min-width:0;flex:1}
+    #chatTitle{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
+    .ch .t .acc{display:none}
+    #chatSub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    #chatAva .ava{width:38px;height:38px;min-width:38px}
+    #grpFlag,#claimInfo{display:none}
+    .ch>button{padding:7px 11px;font-size:14px}
+    .ch .more,#searchBtn{padding:6px 9px}
+    #closeChat{display:none}
+    #msgs{padding:10px 8px!important}
+    .msg{max-width:86%}
+    .msg .rbtn{display:none!important}
+    .msg.in.ga{margin-left:38px}
+    .mava{left:-38px}.mava .ava{width:30px;height:30px;min-width:30px;font-size:11px}
+    .unreadSep{margin:10px -8px}
+    .bottom{padding-bottom:env(safe-area-inset-bottom)}
+    .bottom .reply{padding:8px;gap:4px}
+    #replyText{font-size:16px}
+    #sendBtn{padding:8px 12px}
+    .menu.up{position:fixed;left:8px;right:8px;bottom:70px;width:auto;top:auto}
+    #ctxMenu{max-width:calc(100vw - 16px)}
+    #toBottom{right:14px;bottom:84px}
+    .media.photo{max-width:100%!important}
+    #pinBar,#noteBar,#strictBar,#searchBar{padding-left:10px;padding-right:10px}
+    .pad{padding:10px}
+    .card{padding:14px;border-radius:14px}
+    .tiles{grid-template-columns:repeat(2,1fr);gap:8px}
+    .tile .tv{font-size:22px}
+    .card table{display:block;overflow-x:auto;white-space:nowrap}
+    .segp button{padding:6px 10px}
+    .chart{height:190px}
+    .row{flex-wrap:wrap}
+    #viewer .vbar{padding:8px}
+    .menu{max-width:calc(100vw - 20px)}
+  }
 </style>
 </head>
 <body>
@@ -530,6 +585,7 @@
       <div id="chatEmpty">Pick a chat on the left</div>
       <div id="chatPane" class="hidden">
         <div class="ch">
+          <button class="iconbtn back" id="backBtn" title="Back"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
           <span id="chatAva"></span>
           <div class="t"><b id="chatTitle"></b><div id="chatSub" class="small mute"></div></div>
           <span id="grpFlag"></span><span id="claimInfo" class="small"></span>
@@ -714,7 +770,7 @@
   </div></div>
 </div>
 
-<script src="config.js?v=24"></script>
-<script src="app.js?v=24"></script>
+<script src="config.js?v=25"></script>
+<script src="app.js?v=25"></script>
 </body>
 </html>

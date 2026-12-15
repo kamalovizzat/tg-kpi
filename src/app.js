@@ -18,7 +18,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
 const DOMAIN = '@tg-kpi.app';
-const VERSION = '2026-12-15.24';
+const VERSION = '2026-12-15.25';
 const loginToEmail = (l) => l.trim().toLowerCase().replace(/\s+/g, '') + DOMAIN;
 const nowSec = () => Math.floor(Date.now() / 1000);
 const pad = (n) => (n < 10 ? '0' : '') + n;
@@ -941,6 +941,7 @@ function openChat(k, fromList) {
   const base = queue[k] || fromList; if (!base) return;
   if (openItem && openItem.k !== k) drafts[openItem.k] = $('replyText').value;
   current = k; openItem = { ...base };
+  mobileOpen();
   if (!openItem.entity) {
     const it = openItem;
     $('chatPane').classList.remove('hidden'); $('chatEmpty').classList.add('hidden');
@@ -1620,8 +1621,19 @@ function closeChat() {   // просто закрыть окно чата (за�
   exitPick(); closeSearch(true); closeCtx();
   openItem = null; current = null; chatMsgs = []; replyTo = null; editing = null;
   $('chatPane').classList.add('hidden'); $('chatEmpty').classList.remove('hidden');
+  document.body.classList.remove('chatOpen');
+  if (history.state && history.state.logixChat) history.back();
   renderQueue(); renderGroups(); renderAllChats(); renderMine();
 }
+// телефон: список и чат на весь экран, «назад» (кнопка и жест) возвращает к списку
+const isMobile = () => matchMedia('(max-width:760px)').matches;
+function mobileOpen() {
+  document.body.classList.add('chatOpen');
+  if (isMobile() && !(history.state && history.state.logixChat)) history.pushState({ logixChat: 1 }, '');
+}
+window.addEventListener('popstate', () => { if (document.body.classList.contains('chatOpen') && openItem) { history.replaceState(null, ''); closeChat(); } });
+$('backBtn').onclick = () => closeChat();
+if (isMobile()) $('replyText').placeholder = 'Message';
 $('closeChat').onclick = closeChat;
 // живые обновления открытого чата: правки, удаления, реакции, «прочитано», закреп, «печатает…»
 const peerKey = (p) => { try { return String(utils.getPeerId(p)); } catch (e) { return ''; } };

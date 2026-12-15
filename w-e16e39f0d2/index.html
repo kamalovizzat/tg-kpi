@@ -440,6 +440,10 @@
   .kt td.n,.kt th.n{text-align:right}
   .meter{display:inline-block;width:70px;height:6px;border-radius:3px;background:var(--line);vertical-align:middle;margin-right:6px;overflow:hidden}
   .meter i{display:block;height:100%;background:var(--brand);border-radius:3px}
+  .chart .dot{position:absolute;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:var(--card);border:2.5px solid var(--brand);box-sizing:border-box;opacity:0;transition:opacity .15s,transform .15s}
+  .chart .dot.last{opacity:1}
+  .chart .dot.on{opacity:1;transform:scale(1.35);background:var(--brand)}
+  .chart{cursor:crosshair}
 </style>
 </head>
 <body>
@@ -709,7 +713,7 @@
   </div></div>
 </div>
 
-<script src="config.js?v=22"></script>
-<script src="app.js?v=22"></script>
+<script src="config.js?v=23"></script>
+<script src="app.js?v=23"></script>
 </body>
 </html>

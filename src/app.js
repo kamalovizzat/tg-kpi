@@ -18,7 +18,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
 const DOMAIN = '@tg-kpi.app';
-const VERSION = '2026-12-15.22';
+const VERSION = '2026-12-15.23';
 const loginToEmail = (l) => l.trim().toLowerCase().replace(/\s+/g, '') + DOMAIN;
 const nowSec = () => Math.floor(Date.now() / 1000);
 const pad = (n) => (n < 10 ? '0' : '') + n;
@@ -1943,26 +1943,38 @@ async function renderStats() {
   } else $('statEmp').innerHTML = '';
 }
 const tile = (l, v, sub, cls) => `<div class="tile ${cls || ''}"><div class="tl">${esc(l)}</div><div class="tv">${v}</div><div class="ts">${esc(sub || '')}</div></div>`;
-function barChart(el, data, fmtV) {
-  const W = el.clientWidth || 800, H = 220, padL = 8, padB = 26, padT = 18, n = data.length;
+function barChart(el, data, fmtV) {   // линейный график с подсветкой точки и подсказкой
+  const W = el.clientWidth || 800, H = 220, padL = 14, padR = 14, padB = 26, padT = 22, n = data.length;
   const mx = Math.max(0, ...data.map((d) => d.v));
   if (!mx) { el.innerHTML = '<div class="emptychart">No data for this period yet</div>'; return; }
-  const step = (W - padL * 2) / n, bw = Math.min(36, step * 0.62), ch = H - padB - padT;
-  let svg = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">`;
-  for (let g = 0; g <= 3; g++) { const y = padT + ch * g / 3; svg += `<line class="grid" x1="${padL}" x2="${W - padL}" y1="${y}" y2="${y}"/>`; }
+  const ch = H - padB - padT, step = n > 1 ? (W - padL - padR) / (n - 1) : 0;
+  const X = (i) => padL + step * i, Y = (v) => padT + ch - (v / (mx * 1.08)) * ch;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><defs><linearGradient id="lg_${el.id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#017546" stop-opacity=".22"/><stop offset="1" stop-color="#017546" stop-opacity="0"/></linearGradient></defs>`;
+  for (let g = 0; g <= 3; g++) { const y = padT + ch * g / 3; svg += `<line class="grid" x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}"/>`; if (g < 3 && g > 0) svg += `<text x="${padL}" y="${y - 4}">${fmtV(Math.round(mx * 1.08 * (1 - g / 3)))}</text>`; }
+  // плавная линия (монотонная кривая)
+  const pts = data.map((d, i) => [X(i), Y(d.v)]);
+  let path = `M${pts[0][0]},${pts[0][1]}`;
+  for (let i = 1; i < pts.length; i++) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], cx = (x0 + x1) / 2; path += ` C${cx},${y0} ${cx},${y1} ${x1},${y1}`; }
+  svg += `<path d="${path} L${pts[n - 1][0]},${padT + ch} L${pts[0][0]},${padT + ch} Z" fill="url(#lg_${el.id})"/>`;
+  svg += `<path class="ln" d="${path}" fill="none" stroke="#017546" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
+  svg += `<line class="xh" x1="0" x2="0" y1="${padT}" y2="${padT + ch}" stroke="var(--mute)" stroke-dasharray="3 3" opacity="0"/>`;
   data.forEach((d, i) => {
-    const h = d.v ? Math.max(3, d.v / mx * ch) : 0, x = padL + step * i + (step - bw) / 2, y = padT + ch - h, r = Math.min(4, bw / 2, h);
-    if (h) svg += `<path class="bar" data-i="${i}" d="M${x},${padT + ch} V${y + r} Q${x},${y} ${x + r},${y} H${x + bw - r} Q${x + bw},${y} ${x + bw},${y + r} V${padT + ch} Z"/>`;
-    if (i === n - 1 || d.v === mx) svg += `<text class="val" x="${x + bw / 2}" y="${y - 5}" text-anchor="middle">${fmtV(d.v)}</text>`;
-    if (n <= 14 || i % 2 === (n - 1) % 2) svg += `<text x="${x + bw / 2}" y="${H - 8}" text-anchor="middle">${esc(d.label)}</text>`;
-    svg += `<rect data-i="${i}" x="${padL + step * i}" y="${padT}" width="${step}" height="${ch}" fill="transparent"/>`;
+    const [x, y] = pts[i];
+    if (i === n - 1 || d.v === mx) svg += `<text class="val" x="${x}" y="${y - 10}" text-anchor="${i === n - 1 ? 'end' : i === 0 ? 'start' : 'middle'}">${fmtV(d.v)}</text>`;
+    if (n <= 14 || i % 2 === (n - 1) % 2) svg += `<text x="${x}" y="${H - 8}" text-anchor="${i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}">${esc(d.label)}</text>`;
   });
-  el.innerHTML = svg + '</svg><div class="ctip"></div>';
-  const tip = el.querySelector('.ctip');
-  el.querySelectorAll('rect[data-i]').forEach((rc) => {
-    rc.onmouseenter = () => { const i = +rc.dataset.i, d = data[i]; tip.innerHTML = d.tip; tip.classList.add('show'); el.querySelectorAll('.bar').forEach((b) => b.classList.toggle('dim', +b.dataset.i !== i)); const bx = (padL + step * i + step / 2) / W * el.clientWidth; const by = (padT + ch - (d.v / mx * ch)) / H * el.clientHeight; tip.style.left = bx + 'px'; tip.style.top = (by - 8) + 'px'; };
-    rc.onmouseleave = () => { tip.classList.remove('show'); el.querySelectorAll('.bar').forEach((b) => b.classList.remove('dim')); };
-  });
+  svg += '</svg>';
+  const dots = pts.map(([x, y], i) => `<i class="dot${i === n - 1 ? ' last' : ''}" data-i="${i}" style="left:${x / W * 100}%;top:${y / H * 100}%"></i>`).join('');
+  el.innerHTML = svg + dots + '<div class="ctip"></div>';
+  const tip = el.querySelector('.ctip'), xh = el.querySelector('.xh');
+  const show = (i) => {
+    const d = data[i], [x, y] = pts[i];
+    tip.innerHTML = d.tip; tip.classList.add('show'); tip.style.left = (x / W * el.clientWidth) + 'px'; tip.style.top = (y / H * el.clientHeight - 12) + 'px';
+    xh.setAttribute('x1', x); xh.setAttribute('x2', x); xh.setAttribute('opacity', '1');
+    el.querySelectorAll('.dot').forEach((b) => b.classList.toggle('on', +b.dataset.i === i));
+  };
+  el.onmousemove = (e) => { const r = el.getBoundingClientRect(); const x = (e.clientX - r.left) / r.width * W; show(Math.max(0, Math.min(n - 1, Math.round((x - padL) / (step || 1))))); };
+  el.onmouseleave = () => { tip.classList.remove('show'); xh.setAttribute('opacity', '0'); el.querySelectorAll('.dot').forEach((b) => b.classList.remove('on')); };
 }
 window.addEventListener('resize', () => { if (!$('tab_stats').classList.contains('hidden')) renderStats(); });
 // «Сейчас»: панель руководителя

@@ -17,7 +17,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
 const DOMAIN = '@tg-kpi.app';
-const VERSION = '2026-12-15.15';
+const VERSION = '2026-12-15.16';
 const loginToEmail = (l) => l.trim().toLowerCase().replace(/\s+/g, '') + DOMAIN;
 const nowSec = () => Math.floor(Date.now() / 1000);
 const pad = (n) => (n < 10 ? '0' : '') + n;
@@ -82,7 +82,33 @@ let tgApi = null;       // {id, hash}
 let unsub = [];
 
 /* ---------------- экраны ---------------- */
-function show(id) { ['scrLogin', 'scrSetup', 'scrApp'].forEach((x) => $(x).classList.toggle('hidden', x !== id)); }
+// заставка с логотипом: держим минимум 1.6 с, потом плавно убираем
+const splashStart = Date.now();
+let splashDone = false;
+function hideSplash() {
+  if (splashDone) return Promise.resolve(); splashDone = true;
+  const wait = Math.max(0, 1600 - (Date.now() - splashStart));
+  return new Promise((r) => setTimeout(() => { $('splash').classList.add('out'); setTimeout(() => { $('splash').remove(); r(); }, 600); }, wait));
+}
+// при автообновлении заставку не показываем
+if (/[?&]v=/.test(location.search) && sessionStorage.getItem('logix.seen')) { $('splash').remove(); splashDone = true; }
+sessionStorage.setItem('logix.seen', '1');
+async function show(id) {
+  if (!splashDone) await hideSplash();
+  ['scrLogin', 'scrSetup', 'scrApp'].forEach((x) => $(x).classList.toggle('hidden', x !== id));
+}
+// меню ☰ и ⋯
+function toggleMenu(btn, menu, force) {
+  const open = force != null ? force : !$(menu).classList.contains('open');
+  document.querySelectorAll('.menu.open').forEach((m) => { if (m.id !== menu) m.classList.remove('open'); });
+  $(menu).classList.toggle('open', open);
+  if (btn === 'burger') $('burger').classList.toggle('open', open);
+}
+document.addEventListener('click', (e) => {
+  if (e.target.closest('#burger')) { toggleMenu('burger', 'menu'); return; }
+  if (e.target.closest('#moreBtn')) { toggleMenu('more', 'moreMenu'); return; }
+  if (!e.target.closest('.menu') || e.target.closest('.mitem')) { document.querySelectorAll('.menu.open').forEach((m) => m.classList.remove('open')); $('burger') && $('burger').classList.remove('open'); }
+});
 function note(el, t, bad) { $(el).innerHTML = t || ''; $(el).className = 'note ' + (bad ? 'warn' : 'mute'); }
 
 let settingUp = false;
@@ -136,6 +162,7 @@ $('logoutBtn').onclick = () => signOut(auth).then(() => location.reload());
 function startApp() {
   show('scrApp');
   $('meName').textContent = me.name + (me.role === 'admin' ? ' (manager)' : '');
+  $('meAva').textContent = initials(me.name);
   $('mePart').textContent = partLabel(me.part);
   $('verLbl').textContent = 'v' + VERSION.split('.').pop();
   $('adminTab').classList.toggle('hidden', me.role !== 'admin');
@@ -233,6 +260,7 @@ function renderTg() {
   const n = Object.keys(live).length;
   $('tgState').textContent = saved.length ? (n + ' of ' + saved.length + ' accounts online') : 'Telegram not connected';
   $('tgState').className = 'pill ' + (saved.length && n === saved.length ? 'ok' : 'warnbg');
+  $('tgDot').classList.toggle('ok', !!saved.length && n === saved.length); $('tgDot').title = $('tgState').textContent;
 }
 
 $('saveConf').onclick = async () => {
@@ -827,6 +855,7 @@ function renderChatHead() {
   $('skipBtn').classList.toggle('hidden', !q || !!cl || openItem.kind !== 'group');
   const gf = groupFlags[k] || {};
   $('hideBtn').classList.toggle('hidden', me.role !== 'admin' || openItem.kind !== 'group');
+  $('moreBtn').classList.toggle('hidden', ['releaseBtn', 'doneBtn', 'hideBtn'].every((x) => $(x).classList.contains('hidden')));
   $('hideBtn').textContent = gf.hidden ? 'Return group to “New”' : 'Hide group from “New”';
   $('grpFlag').innerHTML = openItem.kind === 'group' ? (gf.hidden ? '<span class="tag closed">hidden from “New”</span>' : gf.working ? '<span class="tag done">work group</span>' : '') : '';
 }

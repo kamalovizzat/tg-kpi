@@ -2,6 +2,7 @@
    Сборка: см. README (esbuild собирает этот файл в work/app.js). */
 import { TelegramClient, Api, utils } from 'telegram';
 import { StringSession } from 'telegram/sessions';
+import { CustomFile } from 'telegram/client/uploads';
 import { NewMessage, Raw } from 'telegram/events';
 import Recorder from 'opus-recorder';
 import bigInt from 'big-integer';
@@ -17,7 +18,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
 const DOMAIN = '@tg-kpi.app';
-const VERSION = '2026-12-15.18';
+const VERSION = '2026-12-15.19';
 const loginToEmail = (l) => l.trim().toLowerCase().replace(/\s+/g, '') + DOMAIN;
 const nowSec = () => Math.floor(Date.now() / 1000);
 const pad = (n) => (n < 10 ? '0' : '') + n;
@@ -1732,12 +1733,14 @@ async function afterSent(it, sentAt) {
   renderQueue(); renderChatHead(); loadChat(true);
 }
 
+// GramJS в браузере не принимает File напрямую — отдаём содержимое как CustomFile
+async function tgFile(f) { return new CustomFile(f.name || 'file', f.size, '', Buffer.from(await f.arrayBuffer())); }
 async function sendVoice(file, secs) {
   const it = openItem; const L = it && live[it.acc]; if (!L) return;
   progress(0);
   try {
     await L.c.sendFile(it.entity, {
-      file, voiceNote: true, replyTo: replyTo || undefined, progressCallback: progress,
+      file: await tgFile(file), voiceNote: true, replyTo: replyTo || undefined, progressCallback: progress,
       attributes: [new Api.DocumentAttributeAudio({ voice: true, duration: secs })],
     });
     await afterSent(it);
@@ -1762,7 +1765,7 @@ async function send() {
       const files = pending.slice();
       for (let i = 0; i < files.length; i++) {
         progress(0);
-        await L.c.sendFile(it.entity, { file: files[i], caption: i === files.length - 1 ? text : '', replyTo: replyTo || undefined, progressCallback: progress, workers: 2 });
+        await L.c.sendFile(it.entity, { file: await tgFile(files[i]), caption: i === files.length - 1 ? text : '', replyTo: replyTo || undefined, progressCallback: progress, workers: 2 });
       }
       pending = []; renderPending();
     } else {

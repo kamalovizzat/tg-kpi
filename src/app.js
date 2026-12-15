@@ -18,7 +18,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
 const DOMAIN = '@tg-kpi.app';
-const VERSION = '2026-12-15.20';
+const VERSION = '2026-12-15.21';
 const loginToEmail = (l) => l.trim().toLowerCase().replace(/\s+/g, '') + DOMAIN;
 const nowSec = () => Math.floor(Date.now() / 1000);
 const pad = (n) => (n < 10 ? '0' : '') + n;
@@ -376,6 +376,7 @@ function diagRender() {
 }
 async function onRaw(accId, u) {
   try { chatUpdate(accId, u); } catch (e) {}
+  if (u && /^Update(ReadHistoryInbox|ReadChannelInbox|ReadHistoryOutbox|ReadChannelOutbox|DeleteMessages|DeleteChannelMessages)$/.test(u.className)) soonVerify(accId);
   if (u && u.className) {
     diag.updates++; diag.last.unshift(u.className + (u.phoneCall ? '/' + u.phoneCall.className : '')); diag.last = diag.last.slice(0, 12); diagRender();
   }
@@ -502,11 +503,40 @@ async function poll(accId) {
       }
       if (current === k) loadChat();
     }
+    await verifyQueue(accId);
     renderQueue(); renderChatHead();
   } catch (e) {
     if (/FLOOD/.test((e && e.errorMessage) || '')) await sleep(((e.seconds || 10) + 1) * 1000);
   }
   setTimeout(() => poll(accId), 15000);
+}
+const verifyT = {};
+function soonVerify(accId) {   // кто-то прочитал/ответил в официальном Telegram — сверяем через секунду
+  clearTimeout(verifyT[accId]);
+  verifyT[accId] = setTimeout(() => verifyQueue(accId).then(() => { renderQueue(); renderChatHead(); }).catch(() => {}), 1200);
+}
+// Сверка «New»: если в чате уже ответили (с любого компьютера или телефона) — убираем сразу, без «refresh»
+async function verifyQueue(accId) {
+  const L = live[accId]; if (!L) return;
+  const items = Object.values(queue).filter((i) => i.acc === accId && i.entity && i.entity.id != null).slice(0, 80);
+  if (!items.length) return;
+  const peers = [];
+  for (const i of items) { try { peers.push(new Api.InputDialogPeer({ peer: await L.c.getInputEntity(i.entity) })); } catch (e) {} }
+  if (!peers.length) return;
+  const r = await L.c.invoke(new Api.messages.GetPeerDialogs({ peers }));
+  const tops = new Map(); for (const m of r.messages || []) tops.set(peerKey(m.peerId) + ':' + m.id, m);
+  for (const d of r.dialogs || []) {
+    const pk = peerKey(d.peer), k = key(accId, pk), it = queue[k]; if (!it) continue;
+    const top = tops.get(pk + ':' + d.topMessage); if (!top) continue;
+    if (top.out) { resolve(k); if (current === k) renderChatHead(); continue; }
+    if (isTrivial(top) && it.checked !== top.id) {   // «ok/спасибо» после нашего ответа — смотрим глубже
+      it.checked = top.id;
+      try {
+        const ms = await L.c.getMessages(it.entity, { limit: 15 });
+        for (const x of ms) { if (x.out) { resolve(k); break; } if (x.className === 'Message' && !isTrivial(x)) break; }
+      } catch (e) {}
+    }
+  }
 }
 async function scan(accId) {
   const L = live[accId]; if (!L) return;

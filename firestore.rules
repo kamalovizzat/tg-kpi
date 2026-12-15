@@ -33,6 +33,17 @@ service cloud.firestore {
     match /calls/{id} {
       allow read, create, update: if isStaff();
     }
+    // Пропуски: кто какое сообщение группы пропустил (видно в отчёте)
+    match /skips/{id} {
+      allow read: if isStaff();
+      allow create: if isStaff() && request.resource.data.uid == request.auth.uid;
+    }
+    // Отметки групп: «рабочая» ставит любой сотрудник, «скрыта» только руководитель
+    match /groupFlags/{id} {
+      allow read: if isStaff();
+      allow create: if isAdmin() || (isStaff() && request.resource.data.keys().hasOnly(['working', 'workingAt']));
+      allow update: if isAdmin() || (isStaff() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['working', 'workingAt']));
+    }
     // Задачи: от «Взял в работу» до «Закончил». Сотрудник видит и меняет только свои.
     match /replies/{id} {
       allow create: if isStaff() && request.resource.data.uid == request.auth.uid;

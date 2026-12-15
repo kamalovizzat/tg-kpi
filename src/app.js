@@ -17,7 +17,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
 const DOMAIN = '@tg-kpi.app';
-const VERSION = '2026-12-15.13';
+const VERSION = '2026-12-15.14';
 const loginToEmail = (l) => l.trim().toLowerCase().replace(/\s+/g, '') + DOMAIN;
 const nowSec = () => Math.floor(Date.now() / 1000);
 const pad = (n) => (n < 10 ? '0' : '') + n;
@@ -143,6 +143,15 @@ function startApp() {
   if (me.role === 'admin') unsub.push(onSnapshot(collection(db, 'employees'), (s) => {   // список сотрудников нужен только руководителю
     countReads(s); employees = {}; s.forEach((d) => { employees[d.id] = d.data(); });
     renderEmployees();
+  }, () => {}));
+  unsub.push(onSnapshot(collection(db, 'groupFlags'), (s) => {
+    countReads(s); groupFlags = {}; s.forEach((d) => { groupFlags[d.id] = d.data(); });
+    renderQueue(); renderGroups(); renderChatHead();
+  }, () => {}));
+  unsub.push(onSnapshot(query(collection(db, 'skips'), where('at', '>=', Date.now() - 24 * 3600e3)), (s) => {
+    countReads(s); skips = {};
+    s.forEach((d) => { const x = d.data(); const k = key(x.acc, x.chatId); if (!skips[k] || skips[k].lastId < x.lastId) skips[k] = x; });
+    renderQueue();
   }, () => {}));
   unsub.push(onSnapshot(doc(db, 'config', 'split'), (s) => {
     countReads(s); split = Object.assign({ parts: 1, overflowMin: 10 }, s.exists() ? s.data() : {});
@@ -413,8 +422,10 @@ let claims = {};    // key -> {uid, name, at}
 let current = null; // ключ открытого чата
 
 const key = (acc, chat) => acc + '_' + chat;
-// группы, где пишут без отметки: всё входящее считается запросом
-const isEldGroup = (e) => /eld/i.test((e && e.title) || '');
+// Группы: любое входящее сообщение идёт в «Новые», если руководитель не скрыл группу.
+let groupFlags = {};   // key -> {working, hidden}
+let skips = {};        // key -> {lastId, at, name}
+const groupIsRequest = (k) => !(groupFlags[k] && groupFlags[k].hidden);
 const isTrivial = (m) => !!m.sticker || (!m.media && TRIVIAL.test(m.message || ''));
 const titleOf = (e) => (e && (e.title || [e.firstName, e.lastName].filter(Boolean).join(' ') || e.username)) || 'Без имени';
 
@@ -445,7 +456,7 @@ async function poll(accId) {
         else if (groupsLoaded) groups[k] = { k, acc: accId, chatId: String(d.id), entity: e, kind: 'group', title: titleOf(e), date: m.date, preview: groupPreview(m), unread: d.unreadCount || 0, ment: d.unreadMentionsCount || 0 };
         renderGroups();
         if (m.out) resolve(k);
-        else if (m.mentioned || (isEldGroup(e) && !isTrivial(m))) upsert(accId, String(d.id), e, 'group', m, m, 1);
+        else if (m.mentioned || (groupIsRequest(k) && !isTrivial(m))) upsert(accId, String(d.id), e, 'group', m, m, 1);
       }
       if (current === k) loadChat();
     }
@@ -475,11 +486,13 @@ async function scan(accId) {
       }
       if (first && first.date >= since) upsert(accId, String(dlg.id), e, 'private', first, last, cnt);
     } else if (dlg.isGroup) {
-      if (isEldGroup(e) && dlg.message && !dlg.message.out) {
+      const gk = key(accId, String(dlg.id));
+      if (groupIsRequest(gk) && dlg.message && !dlg.message.out && !isTrivial(dlg.message) && dlg.date >= nowSec() - 6 * 3600) {
         const msgs = await L.c.getMessages(e, { limit: 30 });
         let first = null, cnt = 0, last = null;
         for (const m of msgs) { if (m.out) break; if (m.className !== 'Message' || isTrivial(m)) continue; first = m; cnt++; if (!last) last = m; }
         if (first && first.date >= since) upsert(accId, String(dlg.id), e, 'group', first, last, cnt);
+        await sleep(150);
       } else groups.push(dlg);
     }
   }
@@ -535,7 +548,7 @@ async function onNewMessage(accId, ev) {
     if (m.out) { if (queue[k]) resolve(k); }
     else {
       const chat = groups[k] ? groups[k].entity : await m.getChat();
-      if (m.mentioned || (isEldGroup(chat) && !isTrivial(m))) upsert(accId, chatId, chat, 'group', m, m, 1);
+      if (m.mentioned || (groupIsRequest(k) && !isTrivial(m))) upsert(accId, chatId, chat, 'group', m, m, 1);
     }
   } else return;
   renderQueue();
@@ -574,11 +587,13 @@ function inMyPart(i, now) {
   return now - i.firstAt >= (split.overflowMin || 10) * 60;
 }
 
+// пропущенный запрос скрыт у всех, пока в группе не напишут что-то новое
+function isSkipped(i) { const sk = skips[i.k]; if (!sk) return false; if (i.lastId > sk.lastId) { if (i.firstAt * 1000 < sk.at) i.firstAt = Math.floor(sk.at / 1000); return false; } return true; }
 function renderQueue() {
   if (!me) return;
   const now = nowSec();
   let items = Object.values(queue).sort((a, b) => a.firstAt - b.firstAt);
-  items = items.filter((i) => !claims[i.k] && accOk(i.acc) && inMyPart(i, now));
+  items = items.filter((i) => !claims[i.k] && accOk(i.acc) && inMyPart(i, now) && !isSkipped(i));
   $('qCount').textContent = items.length;
   $('newCount').textContent = items.length || '';
   renderMine();
@@ -642,7 +657,7 @@ function renderMine() {
     let st;
     const callTag = t.type === 'call' ? '<span class="tag new">📞 звонок</span> ' : '';
     if (i.state === 'work') st = '<span class="tag work">в работе <span data-since="' + i.at + '">' + clock(nowSec() - i.at) + '</span></span>' + (i.fresh ? ' <span class="tag new">💬 новое сообщение</span>' : '') + (t.firstReplyAt ? '' : ' <span class="tag closed">ещё не ответили</span>');
-    else if (i.state === 'closed') st = '<span class="tag closed">закрыт без ответа · ' + hm(Math.floor((t.finishAt || 0) / 1000)) + '</span>';
+    else if (i.state === 'closed') st = '<span class="tag closed">без ответа, не засчитан · ' + hm(Math.floor((t.finishAt || 0) / 1000)) + '</span>';
     else if (i.state === 'released') st = '<span class="tag closed">возвращён в «Новые»</span>';
     else if (i.state === 'moved') st = '<span class="tag closed">забрал другой сотрудник</span>';
     else st = '<span class="tag done">✓ закончил ' + hm(Math.floor((t.finishAt || Date.now()) / 1000)) + (t.handleSec != null ? ' · работа ' + dur(t.handleSec) : '') + (t.responseSec != null ? ' · ответ за ' + dur(t.responseSec) : '') + '</span>';
@@ -691,7 +706,7 @@ function renderGroups() {
   const q = $('groupSearch').value.trim().toLowerCase();
   const list = Object.values(groups).filter((g) => accOk(g.acc) && (!q || g.title.toLowerCase().includes(q))).sort((a, b) => b.date - a.date);
   $('groupList').innerHTML = list.length ? list.map((g) => `<div class="qi ${current === g.k ? 'sel' : ''}" data-k="${esc(g.k)}">
-      <div class="qt">${avatar(g.title, g.chatId)}<b>${esc(g.title)}</b><span class="wait mute">${g.date ? dayTime(g.date) : ''}</span></div>
+      <div class="qt">${avatar(g.title, g.chatId)}<b>${esc(g.title)}</b>${groupFlags[g.k] && groupFlags[g.k].hidden ? ' <span class="tag closed">скрыта</span>' : groupFlags[g.k] && groupFlags[g.k].working ? ' <span class="tag done">рабочая</span>' : ''}<span class="wait mute">${g.date ? dayTime(g.date) : ''}</span></div>
       <div class="qp">${g.ment ? '<span class="cnt at">@</span>' : ''}${g.unread ? '<span class="cnt gray">' + g.unread + '</span>' : ''}${esc(g.preview || '')}</div>${saved.length > 1 ? '<div class="qc">' + accTag(g.acc) + '</div>' : ''}</div>`).join('') : '<div class="empty">Групп не найдено</div>';
   $('groupList').querySelectorAll('.qi').forEach((el) => { el.onclick = () => openChat(el.dataset.k, groups[el.dataset.k]); });
 }
@@ -808,7 +823,12 @@ function renderChatHead() {
   $('claimBtn').textContent = cl ? 'Забрать себе' : 'Взял в работу';
   $('finishBtn').classList.toggle('hidden', !mine);
   $('releaseBtn').classList.toggle('hidden', !mine);
-  $('doneBtn').classList.toggle('hidden', !q || !!cl);
+  $('doneBtn').classList.toggle('hidden', !q || !!cl || openItem.kind === 'group');
+  $('skipBtn').classList.toggle('hidden', !q || !!cl || openItem.kind !== 'group');
+  const gf = groupFlags[k] || {};
+  $('hideBtn').classList.toggle('hidden', me.role !== 'admin' || openItem.kind !== 'group');
+  $('hideBtn').textContent = gf.hidden ? 'Вернуть группу в «Новые»' : 'Скрыть группу из «Новых»';
+  $('grpFlag').innerHTML = openItem.kind === 'group' ? (gf.hidden ? '<span class="tag closed">скрыта из «Новых»</span>' : gf.working ? '<span class="tag done">рабочая группа</span>' : '') : '';
 }
 
 /* Задача = один запрос от «Взял в работу» до «Закончил». Хранится в replies/{id}. */
@@ -835,7 +855,8 @@ async function claimTask(it, auto, extra) {
 async function finishTask(k, closed) {
   const cl = claims[k]; if (!cl || cl.uid !== me.uid) return;
   const now = Date.now();
-  const t = myTasks.find((x) => x.id === cl.task);
+  let t = myTasks.find((x) => x.id === cl.task);
+  if (!t && cl.task) { try { const d = await getDoc(doc(db, 'replies', cl.task)); if (d.exists()) t = d.data(); } catch (e) {} }
   const upd = { finishAt: now, handleSec: Math.round((now - cl.at) / 1000), state: closed ? 'closed' : 'done', closed: !!closed };
   if (t && !t.firstReplyAt && !closed) upd.closed = true, upd.state = 'closed';
   if (cl.task) await updateDoc(doc(db, 'replies', cl.task), upd).catch(() => {});
@@ -843,6 +864,20 @@ async function finishTask(k, closed) {
   delete queue[k];
 }
 
+$('skipBtn').onclick = async () => {
+  const it = openItem, q = it && queue[it.k]; if (!q) return;
+  try {
+    await setDoc(doc(db, 'skips', it.k + '_' + q.lastId), { uid: me.uid, name: me.name, acc: it.acc, accName: accName(it.acc), chatId: it.chatId, chat: it.title, firstId: q.firstId, lastId: q.lastId, count: q.count, requestAt: q.firstAt * 1000, at: Date.now(), shiftDay: shiftOf(Date.now()).day });
+    skips[it.k] = { lastId: q.lastId, at: Date.now() };
+    renderQueue(); renderChatHead();
+  } catch (e) { alert(friendly(e)); }
+};
+$('hideBtn').onclick = async () => {
+  const it = openItem; if (!it) return;
+  const hidden = !(groupFlags[it.k] && groupFlags[it.k].hidden);
+  try { await setDoc(doc(db, 'groupFlags', it.k), { hidden, title: it.title, hiddenBy: me.name, hiddenAt: Date.now() }, { merge: true }); if (hidden) delete queue[it.k]; }
+  catch (e) { alert(friendly(e)); }
+};
 $('claimBtn').onclick = async () => {
   if (!openItem) return;
   const cl = claims[openItem.k];
@@ -1171,6 +1206,7 @@ async function afterSent(it, sentAt) {
       await updateDoc(doc(db, 'replies', cl.task), { firstReplyAt: now, responseSec: Math.round((now - (t ? t.requestAt : cl.at)) / 1000) });
     }
   } catch (e) { note('qMsg', friendly(e), true); }
+  if (it.kind === 'group' && !(groupFlags[it.k] && groupFlags[it.k].working)) setDoc(doc(db, 'groupFlags', it.k), { working: true, workingAt: Date.now() }, { merge: true }).catch(() => {});
   delete queue[it.k];
   replyTo = null; renderReplyBar();
   renderQueue(); renderChatHead(); loadChat(true);
@@ -1275,7 +1311,9 @@ $('repBtn').onclick = async () => {
     const rows = []; qs.forEach((d) => rows.push(d.data()));
     const cs = await getDocs(query(collection(db, 'calls'), where('shiftDay', '>=', d1), where('shiftDay', '<=', d2)));
     const crow = []; cs.forEach((d) => crow.push(d.data()));
-    renderReport(rows, crow);
+    const ss = await getDocs(query(collection(db, 'skips'), where('shiftDay', '>=', d1), where('shiftDay', '<=', d2)));
+    const srow = []; ss.forEach((d) => srow.push(d.data()));
+    renderReport(rows, crow, srow);
     note('repMsg', rows.length ? '' : 'За эти даты ответов через программу нет.');
   } catch (e) { note('repMsg', friendly(e), true); }
 };
@@ -1295,7 +1333,7 @@ function statRow(label, s) {
   return `<tr><td>${label}</td><td class="n">${s.n}</td><td class="n">${fmt(s.resp)}</td><td class="n">${s.fast == null ? '—' : Math.round(s.fast * 100) + '%'}</td><td class="n">${fmt(s.hand)}</td><td class="n">${s.closed}</td><td class="n">${s.open}</td></tr>`;
 }
 const HEAD = '<tr><th></th><th class="n">Закончено</th><th class="n">Время до ответа</th><th class="n">Ответ до 5 мин</th><th class="n">Время работы</th><th class="n">Без ответа</th><th class="n">Не закончено</th></tr>';
-function renderReport(rows, callRows) {
+function renderReport(rows, callRows, skipRows) {
   const by = (f) => { const m = {}; rows.forEach((r) => { (m[f(r)] = m[f(r)] || []).push(r); }); return m; };
   const emp = by((r) => r.name);
   let h = '<p class="small mute">Время до ответа: от первого сообщения водителя до первого ответа. Время работы: от «Взял в работу» до «Закончил».</p>';
@@ -1312,7 +1350,17 @@ function renderReport(rows, callRows) {
     h += '<h3>Звонки</h3><p class="small">Всего: <b>' + callRows.length + '</b> · принято: <b>' + ans.length + '</b> · пропущено: <b class="warn">' + miss.length + '</b></p>';
     h += '<table><tr><th>Кто взял трубку</th><th class="n">Звонков</th><th class="n">Общее время</th></tr>' + Object.keys(per).sort().map((n) => '<tr><td>' + esc(n) + '</td><td class="n">' + per[n].n + '</td><td class="n">' + dur(per[n].t) + '</td></tr>').join('') + '</table>';
   }
+  skipRows = (skipRows || []).sort((a, b) => b.at - a.at);
+  if (skipRows.length) {
+    const per = {}; skipRows.forEach((x) => { per[x.name] = (per[x.name] || 0) + 1; });
+    h += '<h3>Пропуски</h3><p class="small">' + Object.keys(per).sort().map((n) => esc(n) + ': <b>' + per[n] + '</b>').join(' · ') + '</p>';
+    h += '<div class="scroll" style="max-height:360px"><table><tr><th>Кто</th><th>Когда</th><th>Группа</th><th>Аккаунт</th><th class="n">Сообщений</th><th></th></tr>' + skipRows.map((x, i) =>
+      `<tr><td>${esc(x.name)}</td><td>${new Date(x.at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td><td>${esc(x.chat)}</td><td>${esc(x.accName || '')}</td><td class="n">${x.count || 1}</td><td><a href="#" data-skip="${i}">открыть</a></td></tr>`).join('') + '</table></div>';
+  }
   $('report').innerHTML = h;
+  $('report').querySelectorAll('[data-skip]').forEach((a) => {
+    a.onclick = (e) => { e.preventDefault(); const x = skipRows[+a.dataset.skip]; tab('queue'); openChat(key(x.acc, x.chatId), { k: key(x.acc, x.chatId), acc: x.acc, chatId: x.chatId, title: x.chat, kind: 'group' }); };
+  });
 }
 
 /* тестовый доступ только при локальной проверке */

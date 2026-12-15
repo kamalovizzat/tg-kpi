@@ -288,7 +288,7 @@
         <div class="seg"><button data-mode="queue" class="on">Новые <span id="newCount" class="badge"></span></button><button data-mode="mine">Мои <span id="mineCount" class="badge gray"></span></button><button data-mode="groups">Группы <span id="groupCount" class="badge gray"></span></button><button data-mode="all">Все</button></div>
         <div id="queueBox"><div class="row small mute" style="justify-content:space-between;margin-top:8px"><span>Не взятые запросы, сверху самые долгие</span><a href="#" id="rescan">обновить</a></div></div>
         <div id="mineBox" class="hidden"><div id="mineSum" class="small" style="margin-top:8px"></div></div>
-        <div id="groupBox" class="hidden"><input id="groupSearch" placeholder="Поиск группы" style="width:100%;margin-top:8px"><div class="small mute" style="margin-top:6px">Всё, что пишут в группах. Напишите в группе (например, «hello»), и она станет вашей задачей в «Мои» с кнопкой «Закончил». <span class="cnt at">@</span> — вас отметили</div></div>
+        <div id="groupBox" class="hidden"><input id="groupSearch" placeholder="Поиск группы" style="width:100%;margin-top:8px"><div class="small mute" style="margin-top:6px">Всё, что пишут в группах. Сообщения из групп приходят в «Новые». Не про вас: «Пропустить». Про вас: «Взял» и ответьте. <span class="cnt at">@</span> — вас отметили</div></div>
         <div id="allBox" class="hidden"><input id="chatSearch" placeholder="Поиск по имени" style="width:100%;margin-top:8px"></div>
         <div id="qMsg" class="note small mute"></div>
       </div>
@@ -303,11 +303,13 @@
         <div class="ch">
           <span id="chatAva"></span>
           <div class="t"><b id="chatTitle"></b><div id="chatSub" class="small mute"></div></div>
-          <span id="claimInfo" class="small"></span>
+          <span id="grpFlag"></span><span id="claimInfo" class="small"></span>
           <button id="claimBtn">Взял в работу</button>
           <button id="finishBtn" class="green">✓ Закончил</button>
           <button id="releaseBtn" class="ghost">Вернуть в «Новые»</button>
           <button id="doneBtn" class="ghost">Закрыть без ответа</button>
+          <button id="skipBtn" class="ghost">Пропустить</button>
+          <button id="hideBtn" class="ghost small hidden">Скрыть группу из «Новых»</button>
         </div>
         <div id="msgs"></div>
         <div class="bottom">
@@ -403,7 +405,7 @@
   </div></div>
 </div>
 
-<script src="config.js?v=13"></script>
-<script src="app.js?v=13"></script>
+<script src="config.js?v=14"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>

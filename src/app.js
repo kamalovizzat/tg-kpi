@@ -8,7 +8,7 @@ import Recorder from 'opus-recorder';
 import bigInt from 'big-integer';
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut, updatePassword } from 'firebase/auth';
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, onSnapshot, query, where, getDocs, increment } from 'firebase/firestore';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, onSnapshot, query, where, getDocs, increment, runTransaction } from 'firebase/firestore';
 
 /* ---------------- утилиты ---------------- */
 const $ = (id) => document.getElementById(id);
@@ -18,7 +18,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
 const DOMAIN = '@tg-kpi.app';
-const VERSION = '2026-12-15.25';
+const VERSION = '2026-12-15.26';
 const loginToEmail = (l) => l.trim().toLowerCase().replace(/\s+/g, '') + DOMAIN;
 const nowSec = () => Math.floor(Date.now() / 1000);
 const pad = (n) => (n < 10 ? '0' : '') + n;
@@ -490,7 +490,7 @@ async function poll(accId) {
       if (prev === undefined || prev >= m.id) continue;   // ничего нового
       if (d.isUser) {
         if (e.bot || e.self || String(e.id) === '777000') continue;
-        if (m.out) resolve(k);
+        if (m.out) resolve(k, m.date);
         else if (!isTrivial(m)) {
           if (!queue[k]) {
             // найти первое сообщение после нашего последнего ответа
@@ -504,7 +504,7 @@ async function poll(accId) {
         if (groups[k]) { groups[k].date = m.date; groups[k].preview = groupPreview(m); groups[k].unread = d.unreadCount || 0; groups[k].ment = d.unreadMentionsCount || 0; }
         else if (groupsLoaded) groups[k] = { k, acc: accId, chatId: String(d.id), entity: e, kind: 'group', title: titleOf(e), date: m.date, preview: groupPreview(m), unread: d.unreadCount || 0, ment: d.unreadMentionsCount || 0 };
         renderGroups();
-        if (m.out) resolve(k);
+        if (m.out) resolve(k, m.date);
         else if (m.mentioned || (groupIsRequest(k) && !isTrivial(m))) upsert(accId, String(d.id), e, 'group', m, m, 1);
       }
       if (current === k) loadChat();
@@ -534,12 +534,12 @@ async function verifyQueue(accId) {
   for (const d of r.dialogs || []) {
     const pk = peerKey(d.peer), k = key(accId, pk), it = queue[k]; if (!it) continue;
     const top = tops.get(pk + ':' + d.topMessage); if (!top) continue;
-    if (top.out) { resolve(k); if (current === k) renderChatHead(); continue; }
+    if (top.out) { resolve(k, top.date); if (current === k) renderChatHead(); continue; }
     if (isTrivial(top) && it.checked !== top.id) {   // «ok/спасибо» после нашего ответа — смотрим глубже
       it.checked = top.id;
       try {
         const ms = await L.c.getMessages(it.entity, { limit: 15 });
-        for (const x of ms) { if (x.out) { resolve(k); break; } if (x.className === 'Message' && !isTrivial(x)) break; }
+        for (const x of ms) { if (x.out) { resolve(k, x.date); break; } if (x.className === 'Message' && !isTrivial(x)) break; }
       } catch (e) {}
     }
   }
@@ -601,7 +601,7 @@ function upsert(acc, chatId, entity, kind, first, last, cnt) {
   if (isInternal(k)) return;   // внутренние чаты команды никогда не считаются
   const it = queue[k];
   if (it) { it.count += cnt; it.lastAt = last.date; it.lastId = last.id; it.preview = preview(last); }
-  else queue[k] = { k, acc, chatId, entity, kind, title: titleOf(entity), firstAt: first.date, firstId: first.id, lastAt: last.date, lastId: last.id, count: cnt, preview: preview(last) };
+  else { queue[k] = { k, acc, chatId, entity, kind, title: titleOf(entity), firstAt: first.date, firstId: first.id, lastAt: last.date, lastId: last.id, count: cnt, preview: preview(last) }; teamIncoming(queue[k]); }
 }
 function preview(m) {
   if (m.message) return m.message.slice(0, 90);
@@ -615,7 +615,7 @@ async function onNewMessage(accId, ev) {
   const k = key(accId, chatId);
   if (!(lastTop[k] >= m.id)) lastTop[k] = m.id;
   if (ev.isPrivate) {
-    if (m.out) { if (queue[k]) resolve(k); }
+    if (m.out) { if (queue[k]) resolve(k, m.date); }
     else {
       const chat = await m.getChat();
       if (!chat || chat.bot || String(chat.id) === '777000') return;
@@ -624,7 +624,7 @@ async function onNewMessage(accId, ev) {
     }
   } else if (ev.isGroup) {
     touchGroup(accId, chatId, groups[k] ? null : await m.getChat(), m);
-    if (m.out) { if (queue[k]) resolve(k); }
+    if (m.out) { if (queue[k]) resolve(k, m.date); }
     else {
       const chat = groups[k] ? groups[k].entity : await m.getChat();
       if (m.mentioned || (groupIsRequest(k) && !isTrivial(m))) upsert(accId, chatId, chat, 'group', m, m, 1);
@@ -634,7 +634,11 @@ async function onNewMessage(accId, ev) {
   if (current === k) loadChat();
 }
 
-function resolve(k) { delete queue[k]; }
+function resolve(k, outDate) {
+  const it = queue[k];
+  if (it && outDate && !claims[k]) teamReply(it, outDate);   // ответили из официального Telegram — считаем для команды
+  delete queue[k];
+}
 
 /* аккаунты: цветная метка и фильтр */
 let accFilter = LS.get('work.accFilter', 'all');
@@ -1784,8 +1788,9 @@ $('emojiGrid').addEventListener('click', async (e) => {
 // дневные итоги: одна запись на сотрудника в день (дёшево читать для графиков)
 function bumpDaily(f) {
   if (!me) return;
-  const day = shiftOf(Date.now()).day, inc = {};
+  const sft = shiftOf(Date.now()), day = sft.day, inc = {};
   for (const [k, v] of Object.entries(f)) if (v) inc[k] = increment(v);
+  if (f.replied) inc.sh = { [sft.name]: { replied: increment(1), fast: increment(f.fast || 0), respSum: increment(f.respSum || 0) } };
   if (!Object.keys(inc).length) return;
   try { setDoc(doc(db, 'daily', day + '_' + me.uid), { uid: me.uid, name: me.name, day, ...inc }, { merge: true }).catch(() => {}); } catch (e) {}
 }
@@ -1909,14 +1914,15 @@ async function loadDaily(from) {
   return dailyCache.rows;
 }
 function sumRows(rows) {
-  const t = { replied: 0, fast: 0, respSum: 0, handleSum: 0, handleN: 0, closed: 0, strict: 0 };
+  const t = { replied: 0, fast: 0, respSum: 0, handleSum: 0, handleN: 0, closed: 0, strict: 0, incoming: 0 };
   for (const r of rows) for (const k of Object.keys(t)) t[k] += +r[k] || 0;
+  t.sh = {}; for (const r of rows) for (const [n, o] of Object.entries(r.sh || {})) { const a = t.sh[n] = t.sh[n] || { replied: 0, fast: 0, respSum: 0 }; a.replied += +o.replied || 0; a.fast += +o.fast || 0; a.respSum += +o.respSum || 0; }
   t.resp = t.replied ? t.respSum / t.replied : null; t.hand = t.handleN ? t.handleSum / t.handleN : null; t.fastPct = t.replied ? t.fast / t.replied : null;
   return t;
 }
 function openStats() {
   const adm = me.role === 'admin';
-  $('dashCard').classList.toggle('hidden', !adm); $('kpiCard').classList.toggle('hidden', !adm); $('rebuildCard').classList.toggle('hidden', !adm);
+  $('dashCard').classList.toggle('hidden', !adm); $('kpiCard').classList.toggle('hidden', !adm); $('rebuildCard').classList.toggle('hidden', !adm); $('importCard').classList.toggle('hidden', !adm);
   $('statsWho').classList.toggle('hidden', !adm);
   $('statsTitle').textContent = adm ? 'Statistics' : 'My statistics';
   if (adm) {
@@ -1945,17 +1951,18 @@ async function renderStats() {
     tile(curName + ': requests', cur.replied, prev ? 'previous ' + statPer + ': ' + prev.replied : ''),
     tile('Avg time to reply', cur.resp == null ? '—' : dur(Math.round(cur.resp)), curName.toLowerCase()),
     tile('Replied within 5 min', cur.fastPct == null ? '—' : Math.round(cur.fastPct * 100) + '%', curName.toLowerCase()),
-    tile('Requests, whole period', tot.replied, bs[0].label + ' – ' + cur.label),
+    tile('Answered of incoming', cur.incoming ? Math.min(100, Math.round(cur.replied / cur.incoming * 100)) + '%' : '—', cur.incoming ? cur.incoming + ' incoming ' + curName.toLowerCase() : 'incoming counted by the manager’s computer'),
   ].join('');
   barChart($('chReq'), per.map((p) => ({ label: p.label, v: p.replied, tip: `<b>${p.label}</b><br>${p.replied} requests answered` + (p.closed ? `<br>${p.closed} closed without reply` : '') })), (v) => String(v));
   barChart($('chResp'), per.map((p) => ({ label: p.label, v: p.resp == null ? 0 : Math.round(p.resp), tip: `<b>${p.label}</b><br>` + (p.resp == null ? 'no replies' : 'avg ' + dur(Math.round(p.resp)) + ' to first reply') })), (v) => (v ? dur(v) : ''));
   // по сотрудникам за выбранный период
   if (me.role === 'admin' && statWho === 'all') {
     const by = {}; for (const r of rows) (by[r.uid] = by[r.uid] || []).push(r);
-    const list = Object.entries(by).map(([uid, rs]) => ({ uid, name: (employees[uid] && employees[uid].name) || rs[0].name, ...sumRows(rs) })).sort((a, b) => b.replied - a.replied);
+    const list = Object.entries(by).map(([uid, rs]) => ({ uid, name: uid === TEAM ? '📱 ' + TEAM_NAME : (employees[uid] && employees[uid].name) || rs[0].name, ...sumRows(rs) })).sort((a, b) => b.replied - a.replied);
     const mx = Math.max(1, ...list.map((x) => x.replied));
-    $('statEmp').innerHTML = '<h3 class="ch3">By employee · ' + bs[0].label + ' – ' + cur.label + '</h3><table class="kt"><tr><th>Employee</th><th>Shift</th><th class="n">Requests</th><th class="n">Avg reply</th><th class="n">Within 5 min</th><th class="n">Avg work</th><th class="n">No reply</th><th class="n">⭐ Difficult</th></tr>' +
-      list.map((x) => `<tr><td><a href="#" data-who="${x.uid}">${esc(x.name)}</a></td><td>${esc(shiftLabel((employees[x.uid] || {}).shift))}</td><td class="n"><span class="meter"><i style="width:${Math.round(x.replied / mx * 100)}%"></i></span><b>${x.replied}</b></td><td class="n">${x.resp == null ? '—' : dur(Math.round(x.resp))}</td><td class="n">${x.fastPct == null ? '—' : Math.round(x.fastPct * 100) + '%'}</td><td class="n">${x.hand == null ? '—' : dur(Math.round(x.hand))}</td><td class="n">${x.closed || 0}</td><td class="n">${x.strict || 0}</td></tr>`).join('') + '</table>';
+    const shRows = SHIFTS.map((x) => { const o = tot.sh[x.name] || { replied: 0, fast: 0, respSum: 0 }; return `<tr><td>${esc(shiftLabel(x.name))}</td><td class="n"><b>${o.replied}</b></td><td class="n">${o.replied ? dur(Math.round(o.respSum / o.replied)) : '—'}</td><td class="n">${o.replied ? Math.round(o.fast / o.replied * 100) + '%' : '—'}</td></tr>`; }).join('');
+    $('statEmp').innerHTML = '<h3 class="ch3">By shift · ' + bs[0].label + ' – ' + cur.label + '</h3><table class="kt"><tr><th>Shift</th><th class="n">Requests</th><th class="n">Avg reply</th><th class="n">Within 5 min</th></tr>' + shRows + '</table>' + '<h3 class="ch3">By employee · ' + bs[0].label + ' – ' + cur.label + '</h3><table class="kt"><tr><th>Employee</th><th>Shift</th><th class="n">Requests</th><th class="n">Avg reply</th><th class="n">Within 5 min</th><th class="n">Avg work</th><th class="n">No reply</th><th class="n">⭐ Difficult</th></tr>' +
+      list.map((x) => `<tr><td><a href="#" data-who="${x.uid}">${esc(x.name)}</a></td><td>${x.uid === TEAM ? 'all shifts' : esc(shiftLabel((employees[x.uid] || {}).shift))}</td><td class="n"><span class="meter"><i style="width:${Math.round(x.replied / mx * 100)}%"></i></span><b>${x.replied}</b></td><td class="n">${x.resp == null ? '—' : dur(Math.round(x.resp))}</td><td class="n">${x.fastPct == null ? '—' : Math.round(x.fastPct * 100) + '%'}</td><td class="n">${x.hand == null ? '—' : dur(Math.round(x.hand))}</td><td class="n">${x.closed || 0}</td><td class="n">${x.strict || 0}</td></tr>`).join('') + '</table>';
     $('statEmp').querySelectorAll('[data-who]').forEach((a) => { a.onclick = (e) => { e.preventDefault(); statWho = a.dataset.who; $('statsWho').value = statWho; renderStats(); }; });
   } else $('statEmp').innerHTML = '';
 }
@@ -2032,7 +2039,7 @@ $('kpiBtn').onclick = async () => {
   let rows;
   try { const ss = await getDocs(query(collection(db, 'daily'), where('day', '>=', from), where('day', '<=', to))); countReads(ss); rows = []; ss.forEach((d) => rows.push(d.data())); }
   catch (e) { $('kpiOut').innerHTML = '<div class="warn">' + friendly(e) + '</div>'; return; }
-  const by = {}; for (const r of rows) (by[r.uid] = by[r.uid] || []).push(r);
+  const by = {}; for (const r of rows) if (r.uid !== TEAM) (by[r.uid] = by[r.uid] || []).push(r);
   const uids = new Set([...Object.keys(by), ...Object.entries(employees).filter(([, e]) => e.active !== false && e.role !== 'admin').map(([u]) => u)]);
   const list = [...uids].map((uid) => { const e = employees[uid] || {}; return { uid, name: e.name || (by[uid] && by[uid][0].name) || '?', salary: +e.salary || 0, strictAcc: !!e.strict, ...sumRows(by[uid] || []) }; });
   const best = Math.max(1, ...list.map((x) => x.replied));
@@ -2074,6 +2081,92 @@ $('rebuildBtn').onclick = async () => {
     dailyCache = { from: '', rows: [] };
     note2('rebuildMsg', 'Done: ' + ss.size + ' tasks → ' + ids.length + ' daily totals.'); renderStats();
   } catch (e) { note2('rebuildMsg', friendly(e), true); }
+};
+
+/* ---------- v26: пассивная статистика команды (ответы из официального Telegram) ---------- */
+// Считает компьютер руководителя. Запрос = входящее, на которое мы ответили. Дубли исключены по id запроса.
+const TEAM = 'team', TEAM_NAME = 'Team (Telegram app)';
+const teamOn = () => !!(me && me.role === 'admin' && db);
+const reqKey = (acc, chatId, firstId) => (acc + '_' + chatId + '_' + firstId).replace(/[^\w-]/g, '_');
+const countable = (k) => !isInternal(k) && groupIsRequest(k);
+let teamBuf = {}, teamTimer = null;
+function teamAdd(day, id, f) { (teamBuf[day] = teamBuf[day] || {})[id] = f; clearTimeout(teamTimer); teamTimer = setTimeout(flushTeam, 1500); }
+async function flushTeam() {
+  const buf = teamBuf; teamBuf = {};
+  let added = 0;
+  for (const [day, entries] of Object.entries(buf)) {
+    const ref = doc(db, 'daily', day + '_' + TEAM);
+    try {
+      added += await runTransaction(db, async (tx) => {
+        const cur = await tx.get(ref), ids = (cur.exists() && cur.data().ids) || {};
+        const inc = {}, sh = {}, newIds = {};
+        for (const [id, f] of Object.entries(entries)) {
+          if (ids[id]) continue; newIds[id] = 1;
+          for (const [k, v] of Object.entries(f)) if (k !== 'shift' && v) inc[k] = (inc[k] || 0) + v;
+          if (f.shift && f.replied) { const o = sh[f.shift] = sh[f.shift] || { replied: 0, fast: 0, respSum: 0 }; o.replied++; o.fast += f.fast; o.respSum += f.respSum; }
+        }
+        const n = Object.keys(newIds).length; if (!n) return 0;
+        const upd = { uid: TEAM, name: TEAM_NAME, day, ids: newIds };
+        for (const [k, v] of Object.entries(inc)) upd[k] = increment(v);
+        if (Object.keys(sh).length) { upd.sh = {}; for (const [nm, o] of Object.entries(sh)) upd.sh[nm] = { replied: increment(o.replied), fast: increment(o.fast), respSum: increment(o.respSum) }; }
+        tx.set(ref, upd, { merge: true });
+        return n;
+      });
+    } catch (e) { console.warn('team stats', e); }
+  }
+  return added;
+}
+function teamReply(it, outDate) {
+  if (!teamOn() || !countable(it.k) || !it.firstId) return;
+  const ms = outDate * 1000, s = shiftOf(ms), resp = Math.max(0, outDate - it.firstAt);
+  teamAdd(s.day, 'r' + reqKey(it.acc, it.chatId, it.firstId), { replied: 1, fast: resp <= YELLOW ? 1 : 0, respSum: resp, shift: s.name });
+}
+function teamIncoming(it) {
+  if (!teamOn() || !countable(it.k) || !it.firstId) return;
+  teamAdd(shiftOf(it.firstAt * 1000).day, 'i' + reqKey(it.acc, it.chatId, it.firstId), { incoming: 1 });
+}
+// разовый импорт из истории Telegram за N дней
+$('importBtn').onclick = async () => {
+  const days = Math.max(1, Math.min(30, +$('importDays').value || 7));
+  if (!Object.keys(live).length) return note2('importMsg', 'Connect Telegram on this computer first.', true);
+  if (!confirm('Import requests and replies of the last ' + days + ' days from Telegram history? It takes a few minutes; keep this tab open.')) return;
+  $('importBtn').disabled = true;
+  const cutoff = nowSec() - days * 86400;
+  let chats = 0, found = 0;
+  try {
+    for (const accId of Object.keys(live)) {
+      const L = live[accId];
+      const dlgs = [];
+      for await (const d of L.c.iterDialogs({ limit: 600 })) { if (!d.date || d.date < cutoff) break; dlgs.push(d); }
+      for (let di = 0; di < dlgs.length; di++) {
+        const d = dlgs[di], e = d.entity, k = key(accId, String(d.id));
+        if (!e || (d.isChannel && !d.isGroup) || (d.isUser && (e.bot || e.self || String(e.id) === '777000')) || !countable(k)) continue;
+        note2('importMsg', esc(L.name) + ': chat ' + (di + 1) + ' of ' + dlgs.length + ' · found ' + found + ' answered requests');
+        let msgs = [], off = 0;
+        for (let page = 0; page < 4; page++) {
+          let got;
+          try { got = await L.c.getMessages(e, { limit: 100, offsetId: off }); }
+          catch (x) { if (/FLOOD/.test(x.errorMessage || '')) { await sleep(((x.seconds || 10) + 1) * 1000); page--; continue; } break; }
+          msgs = msgs.concat(got); if (got.length < 100 || got[got.length - 1].date < cutoff) break; off = got[got.length - 1].id;
+          await sleep(300);
+        }
+        msgs = msgs.filter((m) => m.className === 'Message' && m.date >= cutoff).reverse();
+        let pend = null;
+        for (const m of msgs) {
+          if (m.out) {
+            if (pend) { const s = shiftOf(m.date * 1000), resp = m.date - pend.date; teamAdd(s.day, 'r' + reqKey(accId, String(d.id), pend.id), { replied: 1, fast: resp <= YELLOW ? 1 : 0, respSum: resp, shift: s.name }); found++; pend = null; }
+          } else if (!pend && !isTrivial(m)) { pend = m; teamAdd(shiftOf(m.date * 1000).day, 'i' + reqKey(accId, String(d.id), m.id), { incoming: 1 }); }
+        }
+        chats++;
+        await sleep(250);
+      }
+    }
+    clearTimeout(teamTimer); await flushTeam();
+    dailyCache = { from: '', rows: [] };
+    note2('importMsg', 'Done: ' + chats + ' chats checked, ' + found + ' answered requests imported (already counted ones were skipped).');
+    renderStats();
+  } catch (x) { note2('importMsg', friendly(x), true); }
+  $('importBtn').disabled = false;
 };
 
 async function afterSent(it, sentAt) {

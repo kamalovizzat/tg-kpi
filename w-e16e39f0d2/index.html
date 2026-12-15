@@ -722,6 +722,12 @@
       <div class="small mute">KPI score (0–100) = <b>Speed 40</b> (share replied within 5 min) + <b>Volume 30</b> (requests vs the best employee) + <b>Quality 30</b> (share of taken requests that got a reply). Pay = salary × fixed % + salary × KPI % × score/100 + difficult-client bonus. Set salaries in Team.</div>
       <div id="kpiOut"></div>
     </div>
+    <div class="card" id="importCard">
+      <h3 style="margin-top:0">Collect from Telegram</h3>
+      <div class="small mute">While LOGIX is open on <b>your</b> computer with Telegram connected, every reply made from the official Telegram app is counted for the team (“📱 Team (Telegram app)”), with time to reply and shift. Requests answered in LOGIX are counted for the employee instead.</div>
+      <div class="row" style="align-items:center;margin-top:10px"><span class="small">Import past days from Telegram history:</span><input type="number" id="importDays" value="7" min="1" max="30" style="width:70px"><span class="small mute">days</span><button class="ghost small" id="importBtn">Import</button></div>
+      <div id="importMsg" class="note small"></div>
+    </div>
     <div class="card" id="rebuildCard"><div class="row" style="justify-content:space-between;align-items:center"><span class="small mute">Statistics are kept as daily totals. If numbers look incomplete for older days, rebuild them from the task history.</span><button class="ghost small" id="rebuildBtn">Rebuild from history</button></div><div id="rebuildMsg" class="note small"></div></div>
   </div></div>
   <div id="tab_admin" class="hidden scroll"><div class="pad">
@@ -770,7 +776,7 @@
   </div></div>
 </div>
 
-<script src="config.js?v=25"></script>
-<script src="app.js?v=25"></script>
+<script src="config.js?v=26"></script>
+<script src="app.js?v=26"></script>
 </body>
 </html>

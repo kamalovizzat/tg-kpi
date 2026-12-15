@@ -18,7 +18,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
 const DOMAIN = '@tg-kpi.app';
-const VERSION = '2026-12-15.19';
+const VERSION = '2026-12-15.20';
 const loginToEmail = (l) => l.trim().toLowerCase().replace(/\s+/g, '') + DOMAIN;
 const nowSec = () => Math.floor(Date.now() / 1000);
 const pad = (n) => (n < 10 ? '0' : '') + n;
@@ -706,9 +706,9 @@ function mineItems() {
 function renderMine() {
   if (!me || !myShiftKey) return;
   const items = mineItems();
-  const done = items.filter((i) => i.state === 'done' || i.state === 'closed').length, work = items.filter((i) => i.state === 'work').length;
+  const done = items.filter((i) => i.state === 'done').length, work = items.filter((i) => i.state === 'work').length, closedN = items.filter((i) => i.state === 'closed').length;
   $('mineCount').textContent = work || '';
-  $('mineSum').innerHTML = items.length ? `Done this shift: <b>${done}</b>${work ? ' · in progress: <b>' + work + '</b>' : ''}` : '';
+  $('mineSum').innerHTML = items.length ? `Done this shift: <b>${done}</b>${work ? ' · in progress: <b>' + work + '</b>' : ''}${closedN ? ' · closed without reply: ' + closedN + ' (not counted)' : ''}` : '';
   if (mode !== 'mine') return;
   const sq = sideQ();
   const shown = sq ? items.filter((i) => (i.title || '').toLowerCase().includes(sq)) : items;
@@ -1013,7 +1013,7 @@ $('releaseBtn').onclick = async () => {
   await deleteDoc(doc(db, 'claims', openItem.k)).catch(() => {});
 };
 $('doneBtn').onclick = async () => {
-  if (!openItem || !confirm('Close the request without a reply? (e.g. the driver solved it)')) return;
+  if (!openItem) return;
   try { await claimTask(openItem); await finishTask(openItem.k, true); } catch (e) { alert(friendly(e)); }
   renderQueue(); renderChatHead();
 };

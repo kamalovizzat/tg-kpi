@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -242,42 +242,42 @@
 </head>
 <body>
 
-<!-- Вход -->
+<!-- Login -->
 <div id="scrLogin" class="hidden">
   <div class="login card">
     <div style="text-align:center;margin-bottom:16px"><img src="logo-full.png" alt="LOGIX" style="height:120px"></div>
-    <label>Логин<input id="loginName" autocomplete="username"></label>
-    <label>Пароль<input id="loginPw" type="password" autocomplete="current-password"></label>
-    <button id="loginBtn">Войти</button>
+    <label>Login<input id="loginName" autocomplete="username"></label>
+    <label>Password<input id="loginPw" type="password" autocomplete="current-password"></label>
+    <button id="loginBtn">Sign in</button>
     <div id="loginMsg" class="note"></div>
     <div id="firstRun" class="hidden form" style="border-top:1px solid var(--line);margin-top:14px;padding-top:14px">
-      <p style="margin-top:0"><b>Первый запуск.</b> Создайте аккаунт руководителя. Это делается один раз.</p>
-      <label>Ваше имя<input id="setupName"></label>
-      <label>Логин (латиницей)<input id="setupLogin"></label>
-      <label>Пароль (минимум 6 символов)<input id="setupPw" type="password" autocomplete="new-password"></label>
-      <button id="setupBtn">Создать руководителя</button>
+      <p style="margin-top:0"><b>First launch.</b> Create the manager account. This is done only once.</p>
+      <label>Your name<input id="setupName"></label>
+      <label>Login (Latin letters)<input id="setupLogin"></label>
+      <label>Password (at least 6 characters)<input id="setupPw" type="password" autocomplete="new-password"></label>
+      <button id="setupBtn">Create manager</button>
       <div id="setupMsg" class="note"></div>
     </div>
   </div>
 </div>
 <div id="scrSetup" class="hidden"></div>
 
-<!-- Приложение -->
+<!-- App -->
 <div id="scrApp" class="hidden">
-  <div id="updBar" class="hidden">Вышла новая версия, программа обновится сама, как только вы допишете сообщение. <a href="#" onclick="location.href=location.pathname+'?v='+Date.now();return false">Обновить</a></div>
+  <div id="updBar" class="hidden">A new version is available. The app will update itself as soon as you finish your message. <a href="#" onclick="location.href=location.pathname+'?v='+Date.now();return false">Update now</a></div>
   <header>
     <b class="brand"><img src="logo-mark-white.png" alt="" class="logo">LOGIX</b>
     <div class="tabs">
-      <button data-tab="queue">Чаты <span id="qCount" class="hidden"></span></button>
+      <button data-tab="queue">Chats <span id="qCount" class="hidden"></span></button>
       <button data-tab="tg">Telegram</button>
-      <button data-tab="admin" id="adminTab" class="hidden">Сотрудники и отчёт</button>
+      <button data-tab="admin" id="adminTab" class="hidden">Team &amp; report</button>
     </div>
     <span class="sp"></span>
     <span id="tgState" class="pill"></span>
     <span id="shiftNow" class="pill"></span>
     <span id="meName"></span><span id="mePart" class="pill"></span><span id="verLbl" class="small mute"></span>
-    <button class="ghost" id="chPw">Сменить пароль</button>
-    <button class="ghost" id="logoutBtn">Выйти</button>
+    <button class="ghost" id="chPw">Change password</button>
+    <button class="ghost" id="logoutBtn">Sign out</button>
   </header>
 
   <div id="callBox" class="hidden"></div>
@@ -285,11 +285,11 @@
     <div class="ql">
       <div class="qh">
         <div id="accBar" class="accbar hidden"></div>
-        <div class="seg"><button data-mode="queue" class="on">Новые <span id="newCount" class="badge"></span></button><button data-mode="mine">Мои <span id="mineCount" class="badge gray"></span></button><button data-mode="groups">Группы <span id="groupCount" class="badge gray"></span></button><button data-mode="all">Все</button></div>
-        <div id="queueBox"><div class="row small mute" style="justify-content:space-between;margin-top:8px"><span>Не взятые запросы, сверху самые долгие</span><a href="#" id="rescan">обновить</a></div></div>
+        <div class="seg"><button data-mode="queue" class="on">New <span id="newCount" class="badge"></span></button><button data-mode="mine">Mine <span id="mineCount" class="badge gray"></span></button><button data-mode="groups">Groups <span id="groupCount" class="badge gray"></span></button><button data-mode="all">All</button></div>
+        <div id="queueBox"><div class="row small mute" style="justify-content:space-between;margin-top:8px"><span>Unclaimed requests, longest waiting first</span><a href="#" id="rescan">refresh</a></div></div>
         <div id="mineBox" class="hidden"><div id="mineSum" class="small" style="margin-top:8px"></div></div>
-        <div id="groupBox" class="hidden"><input id="groupSearch" placeholder="Поиск группы" style="width:100%;margin-top:8px"><div class="small mute" style="margin-top:6px">Всё, что пишут в группах. Сообщения из групп приходят в «Новые». Не про вас: «Пропустить». Про вас: «Взял» и ответьте. <span class="cnt at">@</span> — вас отметили</div></div>
-        <div id="allBox" class="hidden"><input id="chatSearch" placeholder="Поиск по имени" style="width:100%;margin-top:8px"></div>
+        <div id="groupBox" class="hidden"><input id="groupSearch" placeholder="Search groups" style="width:100%;margin-top:8px"><div class="small mute" style="margin-top:6px">All group messages. Group messages also arrive in “New”. Not for you: “Skip”. For you: “Take” and reply. <span class="cnt at">@</span> = you were mentioned</div></div>
+        <div id="allBox" class="hidden"><input id="chatSearch" placeholder="Search by name" style="width:100%;margin-top:8px"></div>
         <div id="qMsg" class="note small mute"></div>
       </div>
       <div id="queueList"></div>
@@ -298,18 +298,18 @@
       <div id="groupList" class="hidden"></div>
     </div>
     <div class="cp">
-      <div id="chatEmpty">Выберите чат слева</div>
+      <div id="chatEmpty">Pick a chat on the left</div>
       <div id="chatPane" class="hidden">
         <div class="ch">
           <span id="chatAva"></span>
           <div class="t"><b id="chatTitle"></b><div id="chatSub" class="small mute"></div></div>
           <span id="grpFlag"></span><span id="claimInfo" class="small"></span>
-          <button id="claimBtn">Взял в работу</button>
-          <button id="finishBtn" class="green">✓ Закончил</button>
-          <button id="releaseBtn" class="ghost">Вернуть в «Новые»</button>
-          <button id="doneBtn" class="ghost">Закрыть без ответа</button>
-          <button id="skipBtn" class="ghost">Пропустить</button>
-          <button id="hideBtn" class="ghost small hidden">Скрыть группу из «Новых»</button>
+          <button id="claimBtn">Take</button>
+          <button id="finishBtn" class="green">✓ Done</button>
+          <button id="releaseBtn" class="ghost">Return to “New”</button>
+          <button id="doneBtn" class="ghost">Close without reply</button>
+          <button id="skipBtn" class="ghost">Skip</button>
+          <button id="hideBtn" class="ghost small hidden">Hide group from “New”</button>
         </div>
         <div id="msgs"></div>
         <div class="bottom">
@@ -317,95 +317,95 @@
           <div id="pending" class="hidden"></div>
           <div id="upProgress" class="hidden small mute"></div>
           <div id="composer" class="reply">
-            <button class="icon" id="attachBtn" title="Прикрепить фото или файл">📎</button>
+            <button class="icon" id="attachBtn" title="Attach photo or file">📎</button>
             <input type="file" id="fileInput" multiple class="hidden">
-            <textarea id="replyText" rows="1" placeholder="Сообщение… (Enter отправить, Shift+Enter новая строка, можно вставить скриншот)"></textarea>
-            <button class="icon" id="micBtn" title="Записать голосовое">🎤</button>
-            <button id="sendBtn">Отправить</button>
+            <textarea id="replyText" rows="1" placeholder="Message… (Enter to send, Shift+Enter for new line, you can paste a screenshot)"></textarea>
+            <button class="icon" id="micBtn" title="Record voice message">🎤</button>
+            <button id="sendBtn">Send</button>
           </div>
-          <div id="recBar" class="reply hidden"><span class="recdot"></span><b id="recTime">0:00</b><span class="mute">Идёт запись голосового…</span><span style="flex:1"></span><button class="ghost" id="recCancel">Отмена</button><button id="recSend">Отправить</button></div>
+          <div id="recBar" class="reply hidden"><span class="recdot"></span><b id="recTime">0:00</b><span class="mute">Recording voice message…</span><span style="flex:1"></span><button class="ghost" id="recCancel">Cancel</button><button id="recSend">Send</button></div>
         </div>
-        <div class="dropHint">Отпустите, чтобы прикрепить</div>
+        <div class="dropHint">Drop to attach</div>
       </div>
     </div>
   </div>
   <div id="viewer" class="hidden">
     <div class="vbar"><span id="viewerCap"></span><span id="vCount" class="mute"></span><span class="sp"></span>
-      <button class="vbtn" id="viewerOpen" title="Открыть в новой вкладке">↗</button>
-      <button class="vbtn" id="viewerSave" title="Сохранить">⬇</button>
-      <button class="vbtn" id="viewerClose" title="Закрыть (Esc)">✕</button></div>
+      <button class="vbtn" id="viewerOpen" title="Open in new tab">↗</button>
+      <button class="vbtn" id="viewerSave" title="Save">⬇</button>
+      <button class="vbtn" id="viewerClose" title="Close (Esc)">✕</button></div>
     <div id="vStage"><img id="viewerImg" alt="" draggable="false"></div>
-    <button class="varrow" id="vPrev" title="Предыдущее (←)">‹</button>
-    <button class="varrow" id="vNext" title="Следующее (→)">›</button>
+    <button class="varrow" id="vPrev" title="Previous (←)">‹</button>
+    <button class="varrow" id="vNext" title="Next (→)">›</button>
     <div id="viewerInfo"></div>
   </div>
 
   <div id="tab_tg" class="hidden scroll"><div class="pad">
     <div class="card">
-      <h2 style="margin-top:0">Подключение Telegram на этом компьютере</h2>
-      <div id="tgNoConf" class="hidden"><p>Руководитель ещё не ввёл ключи Telegram API. Попросите его сделать это.</p></div>
+      <h2 style="margin-top:0">Telegram on this computer</h2>
+      <div id="tgNoConf" class="hidden"><p>The manager has not entered the Telegram API keys yet. Please ask them to do it.</p></div>
       <div id="tgConf" class="hidden">
-        <p style="margin-top:0">Один раз для всей команды нужны ключи API. Откройте <b>my.telegram.org</b>, войдите по номеру одного из общих аккаунтов, выберите «API development tools», создайте приложение (название любое) и вставьте сюда <b>api_id</b> и <b>api_hash</b>. Их увидят только ваши сотрудники.</p>
+        <p style="margin-top:0">API keys are needed once for the whole team. Open <b>my.telegram.org</b>, sign in with the number of one of the shared accounts, choose “API development tools”, create an app (any name) and paste <b>api_id</b> and <b>api_hash</b> here. Only your employees will see them.</p>
         <div class="row">
           <label class="mute small" style="display:flex;flex-direction:column">api_id<input id="apiId" size="12"></label>
           <label class="mute small" style="display:flex;flex-direction:column">api_hash<input id="apiHash" size="36"></label>
-          <button id="saveConf">Сохранить</button>
+          <button id="saveConf">Save</button>
         </div>
       </div>
       <div id="tgMain" class="hidden">
         <div id="tgAccounts" style="margin-bottom:12px"></div>
-        <p class="mute" style="margin-top:0">Добавьте общий аккаунт (можно оба). Вход нужен один раз на каждом компьютере: код придёт в сам аккаунт Telegram.</p>
+        <p class="mute" style="margin-top:0">Add a shared account (you can add several). Sign-in is needed once on each computer: the code arrives in that Telegram account.</p>
         <div class="row">
-          <label class="mute small" style="display:flex;flex-direction:column">Номер телефона<input id="phone" placeholder="+1..."></label>
-          <button id="sendCode">Получить код</button>
-          <label id="codeL" class="hidden mute small" style="display:flex;flex-direction:column">Код<input id="code" size="8"></label>
-          <label id="pwL" class="hidden mute small" style="display:flex;flex-direction:column">Пароль 2FA<input id="pw" type="password"></label>
-          <button id="signIn" class="hidden">Войти</button>
+          <label class="mute small" style="display:flex;flex-direction:column">Phone number<input id="phone" placeholder="+1..."></label>
+          <button id="sendCode">Get code</button>
+          <label id="codeL" class="hidden mute small" style="display:flex;flex-direction:column">Code<input id="code" size="8"></label>
+          <label id="pwL" class="hidden mute small" style="display:flex;flex-direction:column">2FA password<input id="pw" type="password"></label>
+          <button id="signIn" class="hidden">Sign in</button>
         </div>
       </div>
       <div id="tgMsg" class="note"></div>
     </div>
     <div class="card mute small">
       <div id="diag" style="margin-bottom:8px"></div>
-      Важно: ответы засчитываются только когда отправлены через эту программу. Ответ из обычного Telegram закроет запрос в очереди, но ни на кого не запишется.
+      Important: replies count only when sent through this app. A reply from regular Telegram closes the request in the queue but is not credited to anyone.
     </div>
   </div></div>
 
   <div id="tab_admin" class="hidden scroll"><div class="pad">
     <div class="card">
-      <h2 style="margin-top:0">Отчёт</h2>
+      <h2 style="margin-top:0">Report</h2>
       <div class="row">
-        <label class="mute small" style="display:flex;flex-direction:column">С<input type="date" id="rd1"></label>
-        <label class="mute small" style="display:flex;flex-direction:column">По<input type="date" id="rd2"></label>
-        <button id="repBtn">Показать</button>
+        <label class="mute small" style="display:flex;flex-direction:column">From<input type="date" id="rd1"></label>
+        <label class="mute small" style="display:flex;flex-direction:column">To<input type="date" id="rd2"></label>
+        <button id="repBtn">Show</button>
       </div>
       <div id="repMsg" class="note"></div>
       <div id="report"></div>
     </div>
     <div class="card">
-      <h2 style="margin-top:0">Сотрудники</h2>
+      <h2 style="margin-top:0">Team</h2>
       <div class="row" style="margin-bottom:12px">
-        <label class="mute small" style="display:flex;flex-direction:column">Разделить чаты на части<select id="splitParts"><option value="1">не делить</option><option value="2">2 части</option><option value="3">3 части</option><option value="4">4 части</option><option value="5">5 частей</option><option value="6">6 частей</option></select></label>
-        <label class="mute small" style="display:flex;flex-direction:column">Чужой запрос показывать через, мин<input id="splitOver" type="number" min="1" style="width:90px"></label>
-        <button id="splitSave">Сохранить</button>
+        <label class="mute small" style="display:flex;flex-direction:column">Split chats into parts<select id="splitParts"><option value="1">don’t split</option><option value="2">2 parts</option><option value="3">3 parts</option><option value="4">4 parts</option><option value="5">5 parts</option><option value="6">6 parts</option></select></label>
+        <label class="mute small" style="display:flex;flex-direction:column">Show other parts’ requests after, min<input id="splitOver" type="number" min="1" style="width:90px"></label>
+        <button id="splitSave">Save</button>
       </div>
-      <div class="small mute" style="margin:-4px 0 10px">Чаты всех аккаунтов делятся на части случайно и навсегда (один водитель всегда в одной части). Сотрудник видит в «Новых» только свою часть. Если запрос из чужой части ждёт дольше указанного времени, его видят все, чтобы ничего не потерялось.</div>
+      <div class="small mute" style="margin:-4px 0 10px">Chats from all accounts are split into parts randomly and permanently (a driver always stays in the same part). Each employee sees only their part in “New”. If a request from another part waits longer than the set time, everyone sees it so nothing gets lost.</div>
       <div id="splitMsg" class="note"></div>
       <div id="empList"></div>
-      <h3>Добавить сотрудника</h3>
+      <h3>Add employee</h3>
       <div class="row">
-        <label class="mute small" style="display:flex;flex-direction:column">Имя<input id="eName"></label>
-        <label class="mute small" style="display:flex;flex-direction:column">Логин (латиницей)<input id="eLogin"></label>
-        <label class="mute small" style="display:flex;flex-direction:column">Пароль<input id="ePw"></label>
-        <label class="mute small" style="display:flex;flex-direction:column">Роль<select id="eRole"><option value="staff">сотрудник</option><option value="admin">руководитель</option></select></label>
-        <button id="addEmp">Добавить</button>
+        <label class="mute small" style="display:flex;flex-direction:column">Name<input id="eName"></label>
+        <label class="mute small" style="display:flex;flex-direction:column">Login (Latin letters)<input id="eLogin"></label>
+        <label class="mute small" style="display:flex;flex-direction:column">Password<input id="ePw"></label>
+        <label class="mute small" style="display:flex;flex-direction:column">Role<select id="eRole"><option value="staff">employee</option><option value="admin">manager</option></select></label>
+        <button id="addEmp">Add</button>
       </div>
       <div id="empMsg" class="note"></div>
     </div>
   </div></div>
 </div>
 
-<script src="config.js?v=14"></script>
-<script src="app.js?v=14"></script>
+<script src="config.js?v=15"></script>
+<script src="app.js?v=15"></script>
 </body>
 </html>

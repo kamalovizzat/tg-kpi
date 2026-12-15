@@ -17,12 +17,12 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
 const DOMAIN = '@tg-kpi.app';
-const VERSION = '2026-12-15.14';
+const VERSION = '2026-12-15.15';
 const loginToEmail = (l) => l.trim().toLowerCase().replace(/\s+/g, '') + DOMAIN;
 const nowSec = () => Math.floor(Date.now() / 1000);
 const pad = (n) => (n < 10 ? '0' : '') + n;
 const hm = (sec) => { const d = new Date(sec * 1000); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
-const dur = (s) => { s = Math.max(0, Math.round(s)); if (s < 60) return s + ' с'; const m = Math.floor(s / 60); if (m < 60) return m + ' мин'; return Math.floor(m / 60) + ' ч ' + (m % 60) + ' мин'; };
+const dur = (s) => { s = Math.max(0, Math.round(s)); if (s < 60) return s + 's'; const m = Math.floor(s / 60); if (m < 60) return m + ' min'; return Math.floor(m / 60) + 'h ' + (m % 60) + 'm'; };
 // часы ожидания, тикают каждую секунду
 const clock = (s) => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return h ? h + ':' + pad(m) + ':' + pad(x) : m + ':' + pad(x); };
 setInterval(() => {
@@ -35,7 +35,7 @@ const TRIVIAL = /^\s*(ok|okay|ок|окей|оке|хорошо|понял|по�
 const RECENT_SEC = 24 * 3600;          // при запуске смотрим запросы за последние 24 часа
 const YELLOW = 5 * 60, RED = 10 * 60;   // пороги ожидания
 
-const SHIFTS = [{ name: 'Утро', from: 7 }, { name: 'День', from: 15 }, { name: 'Ночь', from: 23 }];
+const SHIFTS = [{ name: 'Morning', from: 7 }, { name: 'Day', from: 15 }, { name: 'Night', from: 23 }];
 function shiftOf(ms) {
   const d = new Date(ms); const h = d.getHours();
   let s = SHIFTS[2];
@@ -46,25 +46,25 @@ function shiftOf(ms) {
 
 function friendly(e) {
   const m = (e && (e.errorMessage || e.code || e.message)) || String(e);
-  if (/auth\/(invalid-credential|wrong-password|user-not-found|invalid-email)/.test(m)) return 'Неверный логин или пароль.';
-  if (/auth\/email-already-in-use/.test(m)) return 'Такой логин уже занят.';
-  if (/auth\/weak-password/.test(m)) return 'Пароль слишком короткий, нужно минимум 6 символов.';
-  if (/auth\/too-many-requests/.test(m)) return 'Слишком много попыток. Подождите пару минут.';
-  if (/permission-denied|insufficient permissions/i.test(m)) return 'Нет доступа. Проверьте, что правила базы вставлены, а ваш аккаунт активен.';
-  if (/PHONE_CODE_INVALID/.test(m)) return 'Неверный код.';
-  if (/PHONE_CODE_EXPIRED/.test(m)) return 'Код устарел, запросите новый.';
-  if (/PASSWORD_HASH_INVALID/.test(m)) return 'Неверный пароль двухэтапной проверки.';
-  if (/API_ID_INVALID/.test(m)) return 'Неверные api_id / api_hash.';
-  if (/PHONE_NUMBER_INVALID/.test(m)) return 'Неверный номер. Пишите с кодом страны, например +998...';
-  if (/FLOOD/.test(m)) return 'Telegram просит подождать: ' + esc(m);
-  if (/NO_CONNECT/.test(m)) return 'Не удаётся соединиться с Telegram. Выключите VPN или прокси и попробуйте ещё раз.';
+  if (/auth\/(invalid-credential|wrong-password|user-not-found|invalid-email)/.test(m)) return 'Wrong login or password.';
+  if (/auth\/email-already-in-use/.test(m)) return 'This login is already taken.';
+  if (/auth\/weak-password/.test(m)) return 'Password is too short, at least 6 characters.';
+  if (/auth\/too-many-requests/.test(m)) return 'Too many attempts. Please wait a couple of minutes.';
+  if (/permission-denied|insufficient permissions/i.test(m)) return 'Access denied. Check that the database rules are published and your account is active.';
+  if (/PHONE_CODE_INVALID/.test(m)) return 'Wrong code.';
+  if (/PHONE_CODE_EXPIRED/.test(m)) return 'The code has expired, request a new one.';
+  if (/PASSWORD_HASH_INVALID/.test(m)) return 'Wrong two-step verification password.';
+  if (/API_ID_INVALID/.test(m)) return 'Wrong api_id / api_hash.';
+  if (/PHONE_NUMBER_INVALID/.test(m)) return 'Wrong number. Include the country code, e.g. +1...';
+  if (/FLOOD/.test(m)) return 'Telegram asks to wait: ' + esc(m);
+  if (/NO_CONNECT/.test(m)) return 'Cannot connect to Telegram. Turn off VPN or proxy and try again.';
   return esc(m);
 }
 
 /* ---------------- Firebase ---------------- */
 const cfg = window.FIREBASE_CONFIG;
 if (!cfg || !cfg.apiKey || /ВСТАВЬТЕ/.test(cfg.apiKey)) {
-  document.body.innerHTML = '<main class="pad"><h1>Программа ещё не настроена</h1><p>Нужно вписать настройки Firebase в файл <code>work/config.js</code>.</p></main>';
+  document.body.innerHTML = '<main class="pad"><h1>The app is not configured yet</h1><p>Firebase settings must be added to <code>config.js</code>.</p></main>';
   throw new Error('no firebase config');
 }
 const fb = initializeApp(cfg);
@@ -93,7 +93,7 @@ onAuthStateChanged(auth, async (u) => {
   try {
     const snap = await getDoc(doc(db, 'employees', u.uid));
     if (!snap.exists() || snap.data().active === false) {
-      note('loginMsg', 'Этот аккаунт не активен. Обратитесь к руководителю.', true);
+      note('loginMsg', 'This account is not active. Please contact your manager.', true);
       await signOut(auth); return;
     }
     me = { uid: u.uid, ...snap.data() };
@@ -111,16 +111,16 @@ async function showLogin() {
 
 $('loginBtn').onclick = async () => {
   const l = $('loginName').value, p = $('loginPw').value;
-  if (!l || !p) return note('loginMsg', 'Введите логин и пароль.', true);
-  note('loginMsg', 'Вхожу…');
+  if (!l || !p) return note('loginMsg', 'Enter login and password.', true);
+  note('loginMsg', 'Signing in…');
   try { await signInWithEmailAndPassword(auth, loginToEmail(l), p); } catch (e) { note('loginMsg', friendly(e), true); }
 };
 $('loginPw').onkeydown = (e) => { if (e.key === 'Enter') $('loginBtn').onclick(); };
 
 $('setupBtn').onclick = async () => {
   const name = $('setupName').value.trim(), l = $('setupLogin').value.trim(), p = $('setupPw').value;
-  if (!name || !l || p.length < 6) return note('setupMsg', 'Заполните имя, логин и пароль (минимум 6 символов).', true);
-  note('setupMsg', 'Создаю…');
+  if (!name || !l || p.length < 6) return note('setupMsg', 'Fill in name, login and password (at least 6 characters).', true);
+  note('setupMsg', 'Creating…');
   settingUp = true;
   try {
     const cred = await createUserWithEmailAndPassword(auth, loginToEmail(l), p);
@@ -135,7 +135,7 @@ $('logoutBtn').onclick = () => signOut(auth).then(() => location.reload());
 /* ---------------- основное приложение ---------------- */
 function startApp() {
   show('scrApp');
-  $('meName').textContent = me.name + (me.role === 'admin' ? ' (руководитель)' : '');
+  $('meName').textContent = me.name + (me.role === 'admin' ? ' (manager)' : '');
   $('mePart').textContent = partLabel(me.part);
   $('verLbl').textContent = 'v' + VERSION.split('.').pop();
   $('adminTab').classList.toggle('hidden', me.role !== 'admin');
@@ -198,7 +198,7 @@ setInterval(checkUpdate, 60 * 1000); setTimeout(checkUpdate, 5000);
 function tick() {
   if (me && db) watchMine();
   const s = shiftOf(Date.now());
-  $('shiftNow').textContent = 'Смена: ' + s.name;
+  $('shiftNow').textContent = 'Shift: ' + s.name;
 }
 setInterval(() => { if (me) { tick(); renderQueue(); } }, 15000);
 
@@ -227,33 +227,33 @@ function renderTg() {
   $('tgNoConf').classList.toggle('hidden', !!tgApi || me.role === 'admin');
   $('tgMain').classList.toggle('hidden', !tgApi);
   $('tgAccounts').innerHTML = saved.length ? saved.map((a) =>
-    `<span class="chip">${live[a.id] ? '🟢' : '⚪️'} ${esc(a.name)}${a.username ? ' <span class="mute">@' + esc(a.username) + '</span>' : ''} <a href="#" data-id="${esc(a.id)}" class="mute">отключить</a></span>`).join('')
-    : '<span class="mute">На этом компьютере аккаунты ещё не подключены.</span>';
+    `<span class="chip">${live[a.id] ? '🟢' : '⚪️'} ${esc(a.name)}${a.username ? ' <span class="mute">@' + esc(a.username) + '</span>' : ''} <a href="#" data-id="${esc(a.id)}" class="mute">disconnect</a></span>`).join('')
+    : '<span class="mute">No accounts connected on this computer yet.</span>';
   $('tgAccounts').querySelectorAll('a').forEach((a) => { a.onclick = (e) => { e.preventDefault(); disconnectAcc(a.dataset.id); }; });
   const n = Object.keys(live).length;
-  $('tgState').textContent = saved.length ? (n + ' из ' + saved.length + ' аккаунтов онлайн') : 'Telegram не подключён';
+  $('tgState').textContent = saved.length ? (n + ' of ' + saved.length + ' accounts online') : 'Telegram not connected';
   $('tgState').className = 'pill ' + (saved.length && n === saved.length ? 'ok' : 'warnbg');
 }
 
 $('saveConf').onclick = async () => {
   const id = $('apiId').value.trim(), hash = $('apiHash').value.trim();
-  if (!/^\d+$/.test(id) || !/^[0-9a-f]{32}$/i.test(hash)) return note('tgMsg', 'api_id это число, api_hash это 32 символа. Проверьте, что скопировали полностью.', true);
-  try { await setDoc(doc(db, 'config', 'telegram'), { id, hash }); note('tgMsg', 'Ключи сохранены для всей команды. Теперь подключите аккаунт.'); }
+  if (!/^\d+$/.test(id) || !/^[0-9a-f]{32}$/i.test(hash)) return note('tgMsg', 'api_id is a number, api_hash is 32 characters. Check that you copied them fully.', true);
+  try { await setDoc(doc(db, 'config', 'telegram'), { id, hash }); note('tgMsg', 'Keys saved for the whole team. Now connect an account.'); }
   catch (e) { note('tgMsg', friendly(e), true); }
 };
 
 $('sendCode').onclick = async () => {
   const phone = $('phone').value.replace(/[^\d+]/g, '');
-  if (phone.length < 8) return note('tgMsg', 'Введите номер с кодом страны.', true);
+  if (phone.length < 8) return note('tgMsg', 'Enter the number with country code.', true);
   const c = makeClient('');
   $('sendCode').disabled = true;
-  note('tgMsg', 'Подключаюсь к Telegram…');
+  note('tgMsg', 'Connecting to Telegram…');
   try {
     await withTimeout(c.connect());
     await c.start({
       phoneNumber: async () => phone,
-      phoneCode: () => { $('codeL').classList.remove('hidden'); $('signIn').classList.remove('hidden'); note('tgMsg', 'Код пришёл в Telegram этого аккаунта. Введите его и нажмите «Войти».'); return ask('code'); },
-      password: () => { $('pwL').classList.remove('hidden'); note('tgMsg', 'Включена двухэтапная проверка. Введите пароль и нажмите «Войти».'); return ask('pw'); },
+      phoneCode: () => { $('codeL').classList.remove('hidden'); $('signIn').classList.remove('hidden'); note('tgMsg', 'The code was sent to this Telegram account. Enter it and press “Sign in”.'); return ask('code'); },
+      password: () => { $('pwL').classList.remove('hidden'); note('tgMsg', 'Two-step verification is on. Enter the password and press “Sign in”.'); return ask('pw'); },
       onError: async (e) => { note('tgMsg', friendly(e), true); return /API_ID|PHONE_NUMBER/.test((e && e.errorMessage) || ''); },
     });
     const u = await c.getMe();
@@ -261,18 +261,18 @@ $('sendCode').onclick = async () => {
     saved = saved.filter((a) => a.id !== acc.id).concat([acc]); LS.set('work.tg.accounts', saved);
     ['codeL', 'signIn', 'pwL'].forEach((x) => $(x).classList.add('hidden'));
     $('phone').value = ''; $('code').value = ''; $('pw').value = '';
-    note('tgMsg', 'Аккаунт «' + esc(acc.name) + '» подключён.');
+    note('tgMsg', 'Account “' + esc(acc.name) + '” connected.');
     await attach(acc, c);
   } catch (e) { note('tgMsg', friendly(e), true); }
   $('sendCode').disabled = false;
 };
 $('signIn').onclick = () => {
-  if (!$('pwL').classList.contains('hidden') && waiters.pw) { const w = waiters.pw; delete waiters.pw; w($('pw').value); note('tgMsg', 'Проверяю пароль…'); return; }
-  if (waiters.code) { const w = waiters.code; delete waiters.code; w($('code').value.trim()); note('tgMsg', 'Проверяю код…'); }
+  if (!$('pwL').classList.contains('hidden') && waiters.pw) { const w = waiters.pw; delete waiters.pw; w($('pw').value); note('tgMsg', 'Checking password…'); return; }
+  if (waiters.code) { const w = waiters.code; delete waiters.code; w($('code').value.trim()); note('tgMsg', 'Checking code…'); }
 };
 
 async function disconnectAcc(id) {
-  if (!confirm('Отключить этот аккаунт на этом компьютере?')) return;
+  if (!confirm('Disconnect this account on this computer?')) return;
   const L = live[id];
   try { if (L) { await L.c.invoke(new Api.auth.LogOut()); L.c.disconnect(); } } catch (e) {}
   delete live[id];
@@ -289,7 +289,7 @@ async function connectAll() {
     try {
       const c = makeClient(acc.session);
       await withTimeout(c.connect());
-      if (!(await c.checkAuthorization())) { note('tgMsg', 'Вход в «' + esc(acc.name) + '» больше не действует. Отключите и войдите заново.', true); tab('tg'); continue; }
+      if (!(await c.checkAuthorization())) { note('tgMsg', 'Sign-in for “' + esc(acc.name) + '” is no longer valid. Disconnect and sign in again.', true); tab('tg'); continue; }
       await attach(acc, c);
     } catch (e) { note('tgMsg', friendly(e), true); }
   }
@@ -303,7 +303,7 @@ async function attach(acc, c) {
   renderTg();
   c.addEventHandler((ev) => onNewMessage(acc.id, ev).catch(() => {}), new NewMessage({}));
   c.addEventHandler((u) => onRaw(acc.id, u).catch(() => {}), new Raw({}));
-  enableCalls(c).catch((e) => { diag.calls[acc.id] = 'ошибка: ' + ((e && e.errorMessage) || e); diagRender(); });
+  enableCalls(c).catch((e) => { diag.calls[acc.id] = 'error: ' + ((e && e.errorMessage) || e); diagRender(); });
   setTimeout(() => poll(acc.id), 20000);
   scan(acc.id).catch((e) => note('tgMsg', friendly(e), true)).then(() => loadGroups(acc.id));
 }
@@ -316,10 +316,10 @@ async function enableCalls(c) {
   const cur = (r.authorizations || []).find((a) => a.current);
   const id = String((await c.getMe()).id);
   const accId = Object.keys(live).find((a) => live[a].c === c) || id;
-  diag.calls[accId] = cur ? (cur.callRequestsDisabled ? 'были выключены, включаю' : 'включён') : 'не удалось проверить';
+  diag.calls[accId] = cur ? (cur.callRequestsDisabled ? 'were off, turning on' : 'on') : 'could not check';
   if (cur && cur.callRequestsDisabled) {
     await c.invoke(new Api.account.ChangeAuthorizationSettings({ hash: cur.hash, callRequestsDisabled: false }));
-    diag.calls[accId] = 'включил';
+    diag.calls[accId] = 'turned on';
   }
   diagRender();
   try { await c.invoke(new Api.updates.GetState()); } catch (e) {}
@@ -329,9 +329,9 @@ const ringing = {};      // id -> {acc, caller, at}
 const diag = { updates: 0, last: [], calls: {} };
 function diagRender() {
   const el = $('diag'); if (!el) return;
-  el.innerHTML = 'Версия: ' + VERSION + ' · чтений из базы за сеанс: ' + dbReads + '<br>Обновлений от Telegram: <b>' + diag.updates + '</b>' +
-    '<br>Приём звонков: ' + (Object.entries(diag.calls).map(([a, v]) => esc((live[a] && live[a].name) || a) + ' — ' + esc(v)).join(', ') || '—') +
-    '<br>Последние: <span class="mute">' + diag.last.map(esc).join(', ') + '</span>';
+  el.innerHTML = 'Version: ' + VERSION + ' · database reads this session: ' + dbReads + '<br>Updates from Telegram: <b>' + diag.updates + '</b>' +
+    '<br>Call reception: ' + (Object.entries(diag.calls).map(([a, v]) => esc((live[a] && live[a].name) || a) + ' — ' + esc(v)).join(', ') || '—') +
+    '<br>Latest: <span class="mute">' + diag.last.map(esc).join(', ') + '</span>';
 }
 async function onRaw(accId, u) {
   if (u && u.className) {
@@ -340,14 +340,14 @@ async function onRaw(accId, u) {
   if (u.className === 'UpdatePhoneCall') {
     const pc = u.phoneCall, id = accId + '_' + String(pc.id);
     if (pc.className === 'PhoneCallRequested' && String(pc.participantId) === String(live[accId].me.id)) {
-      let caller = 'Неизвестный';
+      let caller = 'Unknown';
       try {
         let ent = null;
         if (u._entities) for (const [, v] of u._entities) if (v && String(v.id) === String(pc.adminId)) ent = v;
         caller = titleOf(ent || await Promise.race([live[accId].c.getEntity(pc.adminId), sleep(3000).then(() => null)]));
       } catch (e) {}
       ringing[id] = { acc: accId, caller, callerId: String(pc.adminId), at: Date.now() };
-      ring(true); notify('📞 Звонок: ' + caller, 'на аккаунт ' + live[accId].name);
+      ring(true); notify('📞 Call: ' + caller, 'to account ' + live[accId].name);
       renderCalls();
     } else if (pc.className === 'PhoneCallDiscarded' || pc.className === 'PhoneCall' || pc.className === 'PhoneCallAccepted') {
       if (ringing[id]) { delete ringing[id]; ring(Object.keys(ringing).length > 0); renderCalls(); }
@@ -365,7 +365,7 @@ async function onRaw(accId, u) {
     if (calls[id] && (calls[id].state === 'answered' || calls[id].state === 'missed')) { delete ringing[id]; ring(Object.keys(ringing).length > 0); renderCalls(); return; }
     setDoc(doc(db, 'calls', id), { acc: accId, accName: live[accId].name, caller: caller || (ringing[id] && ringing[id].caller) || '', at: m.date * 1000, endAt: Date.now(), duration: a.duration || 0, state: missed ? 'missed' : 'answered', shiftKey: (() => { const sh = shiftOf(m.date * 1000); return sh.day + '_' + sh.name; })(), shiftDay: shiftOf(m.date * 1000).day }, { merge: true }).catch(() => {});
     delete ringing[id]; ring(Object.keys(ringing).length > 0); renderCalls();
-    if (missed) toast('📞 Пропущенный звонок: ' + (caller || 'неизвестный') + ' (' + live[accId].name + ')');
+    if (missed) toast('📞 Missed call: ' + (caller || 'unknown') + ' (' + live[accId].name + ')');
   }
 }
 function toast(t) {
@@ -396,8 +396,8 @@ function renderCalls() {
   $('callBox').classList.toggle('hidden', !ids.length);
   $('callBox').innerHTML = ids.map((id) => {
     const r = ringing[id], d = calls[id] || {};
-    const taker = '<button data-take="' + esc(id) + '">✔ Беру</button>';
-    return `<div class="call"><span class="callico">📞</span><div><b>Звонит ${esc(r.caller)}</b><div class="small">на аккаунт ${esc((live[r.acc] && live[r.acc].name) || '')} · ответьте с телефона</div></div><div class="sp"></div>${taker}</div>`;
+    const taker = '<button data-take="' + esc(id) + '">✔ I’ll take it</button>';
+    return `<div class="call"><span class="callico">📞</span><div><b>${esc(r.caller)} is calling</b><div class="small">to account ${esc((live[r.acc] && live[r.acc].name) || '')} · answer on your phone</div></div><div class="sp"></div>${taker}</div>`;
   }).join('');
   $('callBox').querySelectorAll('[data-take]').forEach((b) => {
     b.onclick = async () => {
@@ -427,7 +427,7 @@ let groupFlags = {};   // key -> {working, hidden}
 let skips = {};        // key -> {lastId, at, name}
 const groupIsRequest = (k) => !(groupFlags[k] && groupFlags[k].hidden);
 const isTrivial = (m) => !!m.sticker || (!m.media && TRIVIAL.test(m.message || ''));
-const titleOf = (e) => (e && (e.title || [e.firstName, e.lastName].filter(Boolean).join(' ') || e.username)) || 'Без имени';
+const titleOf = (e) => (e && (e.title || [e.firstName, e.lastName].filter(Boolean).join(' ') || e.username)) || 'No name';
 
 // Запасной вариант: каждые 15 секунд сверяем последние чаты, если Telegram не прислал обновление
 const lastTop = {};   // key -> id последнего сообщения
@@ -468,7 +468,7 @@ async function poll(accId) {
 }
 async function scan(accId) {
   const L = live[accId]; if (!L) return;
-  note('qMsg', 'Загружаю чаты «' + esc(L.name) + '»…');
+  note('qMsg', 'Loading chats of “' + esc(L.name) + '”…');
   const since = nowSec() - RECENT_SEC;
   const groups = [];
   for await (const dlg of L.c.iterDialogs({ limit: 400 })) {
@@ -500,7 +500,7 @@ async function scan(accId) {
   // упоминания в группах
   for (let i = 0; i < groups.length; i++) {
     const dlg = groups[i];
-    note('qMsg', 'Проверяю упоминания в группах «' + esc(L.name) + '»: ' + (i + 1) + ' из ' + groups.length);
+    note('qMsg', 'Checking group mentions of “' + esc(L.name) + '”: ' + (i + 1) + ' of ' + groups.length);
     try {
       const ments = [];
       for await (const m of L.c.iterMessages(dlg.entity, { filter: new Api.InputMessagesFilterMyMentions(), limit: 10 })) {
@@ -526,8 +526,8 @@ function upsert(acc, chatId, entity, kind, first, last, cnt) {
 }
 function preview(m) {
   if (m.message) return m.message.slice(0, 90);
-  if (m.photo) return '[фото]'; if (m.voice) return '[голосовое]'; if (m.video) return '[видео]'; if (m.document) return '[файл]';
-  return '[сообщение]';
+  if (m.photo) return '[photo]'; if (m.voice) return '[voice]'; if (m.video) return '[video]'; if (m.document) return '[file]';
+  return '[message]';
 }
 
 async function onNewMessage(accId, ev) {
@@ -568,7 +568,7 @@ function renderAccBar() {
   const bar = $('accBar'); if (!bar) return;
   bar.classList.toggle('hidden', saved.length < 2);
   if (accFilter !== 'all' && !saved.some((a) => a.id === accFilter)) accFilter = 'all';
-  bar.innerHTML = '<button data-acc="all" class="' + (accFilter === 'all' ? 'on' : '') + '">Все аккаунты</button>' +
+  bar.innerHTML = '<button data-acc="all" class="' + (accFilter === 'all' ? 'on' : '') + '">All accounts</button>' +
     saved.map((a) => `<button data-acc="${esc(a.id)}" class="${accFilter === a.id ? 'on' : ''}" style="--c:${accColor(a.id)}"><i></i>${esc(a.name)}</button>`).join('');
   bar.querySelectorAll('[data-acc]').forEach((b) => { b.onclick = () => { accFilter = b.dataset.acc; LS.set('work.accFilter', accFilter); renderAccBar(); renderQueue(); renderGroups(); renderAllChats(); }; });
 }
@@ -600,13 +600,13 @@ function renderQueue() {
   $('queueList').innerHTML = items.length ? items.map((i) => {
     const w = now - i.firstAt, cl = claims[i.k];
     const lvl = w >= RED ? 'red' : w >= YELLOW ? 'yel' : '';
-    const foreign = split.parts > 1 && me.part && partOf(i.chatId) !== me.part ? '<span class="tag closed">часть ' + partOf(i.chatId) + ', ждёт долго</span> ' : '';
+    const foreign = split.parts > 1 && me.part && partOf(i.chatId) !== me.part ? '<span class="tag closed">part ' + partOf(i.chatId) + ', waiting long</span> ' : '';
     return `<div class="qi ${lvl} ${current === i.k ? 'sel' : ''}" data-k="${esc(i.k)}" data-lvl="${i.firstAt}">
       <div class="qt">${avatar(i.title, i.chatId)}<b>${i.kind === 'group' ? '👥 ' : ''}${esc(i.title)}</b><span class="wait" data-since="${i.firstAt}">${clock(w)}</span></div>
       <div class="qp">${i.count > 1 ? '<span class="cnt">' + i.count + '</span>' : ''}${esc(i.preview)}</div>
       <div class="qc">${accTag(i.acc)} ${foreign}</div>
     </div>`;
-  }).join('') : '<div class="empty">' + (saved.length ? 'Новых запросов нет 🎉' : 'Подключите Telegram на вкладке «Telegram».') + '</div>';
+  }).join('') : '<div class="empty">' + (saved.length ? 'No new requests 🎉' : 'Connect Telegram on the “Telegram” tab.') + '</div>';
   $('queueList').querySelectorAll('.qi').forEach((el) => { el.onclick = () => openChat(el.dataset.k); });
 }
 
@@ -640,7 +640,7 @@ function mineItems() {
   for (const [k, c] of Object.entries(claims)) {   // взятые в прошлую смену и ещё не законченные
     if (c.uid !== me.uid || seen.has(c.task)) continue;
     const i = k.indexOf('_');
-    res.unshift({ k, acc: k.slice(0, i), chatId: k.slice(i + 1), title: c.title || 'Чат', kind: c.kind || 'private', state: 'work', at: Math.floor(c.at / 1000), t: null, fresh: !!queue[k] });
+    res.unshift({ k, acc: k.slice(0, i), chatId: k.slice(i + 1), title: c.title || 'Chat', kind: c.kind || 'private', state: 'work', at: Math.floor(c.at / 1000), t: null, fresh: !!queue[k] });
   }
   res.sort((a, b) => (a.state === 'work' ? 0 : 1) - (b.state === 'work' ? 0 : 1));
   return res;
@@ -650,21 +650,21 @@ function renderMine() {
   const items = mineItems();
   const done = items.filter((i) => i.state === 'done' || i.state === 'closed').length, work = items.filter((i) => i.state === 'work').length;
   $('mineCount').textContent = work || '';
-  $('mineSum').innerHTML = items.length ? `За смену закончено: <b>${done}</b>${work ? ' · в работе: <b>' + work + '</b>' : ''}` : '';
+  $('mineSum').innerHTML = items.length ? `Done this shift: <b>${done}</b>${work ? ' · in progress: <b>' + work + '</b>' : ''}` : '';
   if (mode !== 'mine') return;
   $('mineList').innerHTML = items.length ? items.map((i) => {
     const t = i.t || {};
     let st;
-    const callTag = t.type === 'call' ? '<span class="tag new">📞 звонок</span> ' : '';
-    if (i.state === 'work') st = '<span class="tag work">в работе <span data-since="' + i.at + '">' + clock(nowSec() - i.at) + '</span></span>' + (i.fresh ? ' <span class="tag new">💬 новое сообщение</span>' : '') + (t.firstReplyAt ? '' : ' <span class="tag closed">ещё не ответили</span>');
-    else if (i.state === 'closed') st = '<span class="tag closed">без ответа, не засчитан · ' + hm(Math.floor((t.finishAt || 0) / 1000)) + '</span>';
-    else if (i.state === 'released') st = '<span class="tag closed">возвращён в «Новые»</span>';
-    else if (i.state === 'moved') st = '<span class="tag closed">забрал другой сотрудник</span>';
-    else st = '<span class="tag done">✓ закончил ' + hm(Math.floor((t.finishAt || Date.now()) / 1000)) + (t.handleSec != null ? ' · работа ' + dur(t.handleSec) : '') + (t.responseSec != null ? ' · ответ за ' + dur(t.responseSec) : '') + '</span>';
+    const callTag = t.type === 'call' ? '<span class="tag new">📞 call</span> ' : '';
+    if (i.state === 'work') st = '<span class="tag work">in progress <span data-since="' + i.at + '">' + clock(nowSec() - i.at) + '</span></span>' + (i.fresh ? ' <span class="tag new">💬 new message</span>' : '') + (t.firstReplyAt ? '' : ' <span class="tag closed">not replied yet</span>');
+    else if (i.state === 'closed') st = '<span class="tag closed">no reply, not counted · ' + hm(Math.floor((t.finishAt || 0) / 1000)) + '</span>';
+    else if (i.state === 'released') st = '<span class="tag closed">returned to “New”</span>';
+    else if (i.state === 'moved') st = '<span class="tag closed">taken over by someone else</span>';
+    else st = '<span class="tag done">✓ done ' + hm(Math.floor((t.finishAt || Date.now()) / 1000)) + (t.handleSec != null ? ' · work ' + dur(t.handleSec) : '') + (t.responseSec != null ? ' · replied in ' + dur(t.responseSec) : '') + '</span>';
     return `<div class="qi ${current === i.k ? 'sel' : ''} ${i.state}" data-k="${esc(i.k)}" data-acc="${esc(i.acc)}" data-chat="${esc(i.chatId)}" data-title="${esc(i.title)}" data-kind="${esc(i.kind)}">
       <div class="qt">${avatar(i.title, i.chatId)}<b>${i.kind === 'group' ? '👥 ' : ''}${esc(i.title)}</b><span class="wait mute">${hm(i.at)}</span></div>
       <div class="qc">${saved.length > 1 ? accTag(i.acc) + ' ' : ''}${callTag}${st}</div></div>`;
-  }).join('') : '<div class="empty">За эту смену вы ещё ничего не взяли.<br><span class="small">Возьмите запрос из «Новых», он появится здесь и останется до конца смены.</span></div>';
+  }).join('') : '<div class="empty">You haven’t taken anything this shift yet.<br><span class="small">Take a request from “New”: it will show up here and stay until the end of the shift.</span></div>';
   $('mineList').querySelectorAll('.qi').forEach((el) => {
     el.onclick = () => openChat(el.dataset.k, { k: el.dataset.k, acc: el.dataset.acc, chatId: el.dataset.chat, title: el.dataset.title, kind: el.dataset.kind });
   });
@@ -677,7 +677,7 @@ let groupsLoaded = false;
 const groupsDone = new Set();
 async function loadGroups(only) {
   groupsLoaded = true;
-  if (!Object.keys(groups).length) $('groupList').innerHTML = '<div class="empty">Загружаю группы…</div>';
+  if (!Object.keys(groups).length) $('groupList').innerHTML = '<div class="empty">Loading groups…</div>';
   for (const accId of (only ? [only] : Object.keys(live))) {
     if (groupsDone.has(accId)) continue; groupsDone.add(accId);
     try {
@@ -690,7 +690,7 @@ async function loadGroups(only) {
   }
   renderGroups();
 }
-function groupPreview(m) { const who = m.out ? 'Вы' : (m.sender ? titleOf(m.sender) : ''); return (who ? who + ': ' : '') + preview(m); }
+function groupPreview(m) { const who = m.out ? 'You' : (m.sender ? titleOf(m.sender) : ''); return (who ? who + ': ' : '') + preview(m); }
 function touchGroup(accId, chatId, entity, m) {
   const k = key(accId, chatId); let g = groups[k];
   if (!g) { if (!entity) return; g = groups[k] = { k, acc: accId, chatId, entity, kind: 'group', title: titleOf(entity), unread: 0, ment: 0 }; }
@@ -706,8 +706,8 @@ function renderGroups() {
   const q = $('groupSearch').value.trim().toLowerCase();
   const list = Object.values(groups).filter((g) => accOk(g.acc) && (!q || g.title.toLowerCase().includes(q))).sort((a, b) => b.date - a.date);
   $('groupList').innerHTML = list.length ? list.map((g) => `<div class="qi ${current === g.k ? 'sel' : ''}" data-k="${esc(g.k)}">
-      <div class="qt">${avatar(g.title, g.chatId)}<b>${esc(g.title)}</b>${groupFlags[g.k] && groupFlags[g.k].hidden ? ' <span class="tag closed">скрыта</span>' : groupFlags[g.k] && groupFlags[g.k].working ? ' <span class="tag done">рабочая</span>' : ''}<span class="wait mute">${g.date ? dayTime(g.date) : ''}</span></div>
-      <div class="qp">${g.ment ? '<span class="cnt at">@</span>' : ''}${g.unread ? '<span class="cnt gray">' + g.unread + '</span>' : ''}${esc(g.preview || '')}</div>${saved.length > 1 ? '<div class="qc">' + accTag(g.acc) + '</div>' : ''}</div>`).join('') : '<div class="empty">Групп не найдено</div>';
+      <div class="qt">${avatar(g.title, g.chatId)}<b>${esc(g.title)}</b>${groupFlags[g.k] && groupFlags[g.k].hidden ? ' <span class="tag closed">hidden</span>' : groupFlags[g.k] && groupFlags[g.k].working ? ' <span class="tag done">work group</span>' : ''}<span class="wait mute">${g.date ? dayTime(g.date) : ''}</span></div>
+      <div class="qp">${g.ment ? '<span class="cnt at">@</span>' : ''}${g.unread ? '<span class="cnt gray">' + g.unread + '</span>' : ''}${esc(g.preview || '')}</div>${saved.length > 1 ? '<div class="qc">' + accTag(g.acc) + '</div>' : ''}</div>`).join('') : '<div class="empty">No groups found</div>';
   $('groupList').querySelectorAll('.qi').forEach((el) => { el.onclick = () => openChat(el.dataset.k, groups[el.dataset.k]); });
 }
 
@@ -734,7 +734,7 @@ document.querySelectorAll('[data-mode]').forEach((b) => {
 $('chatSearch').oninput = () => renderAllChats();
 $('groupSearch').oninput = () => renderGroups();
 async function loadAllChats() {
-  $('allList').innerHTML = '<div class="empty">Загружаю чаты…</div>';
+  $('allList').innerHTML = '<div class="empty">Loading chats…</div>';
   const res = [];
   for (const accId of Object.keys(live)) {
     try {
@@ -754,7 +754,7 @@ function renderAllChats() {
   const list = allChats.filter((c) => accOk(c.acc) && (!q || c.title.toLowerCase().includes(q))).slice(0, 200);
   $('allList').innerHTML = list.length ? list.map((c) => `<div class="qi ${current === c.k ? 'sel' : ''}" data-k="${esc(c.k)}">
       <div class="qt">${avatar(c.title, c.chatId)}<b>${c.kind === 'group' ? '👥 ' : ''}${esc(c.title)}</b><span class="wait mute">${c.date ? dayTime(c.date) : ''}</span></div>
-      <div class="qp">${c.unread ? '<span class="cnt">' + c.unread + '</span>' : ''}${esc(c.preview)}</div></div>`).join('') : '<div class="empty">Ничего не найдено</div>';
+      <div class="qp">${c.unread ? '<span class="cnt">' + c.unread + '</span>' : ''}${esc(c.preview)}</div></div>`).join('') : '<div class="empty">Nothing found</div>';
   $('allList').querySelectorAll('.qi').forEach((el) => { el.onclick = () => openChat(el.dataset.k, allChats.find((c) => c.k === el.dataset.k)); });
 }
 
@@ -766,12 +766,12 @@ const avatar = (title, id) => `<span class="ava" style="background:${colorOf(id)
 const dayKey = (sec) => new Date(sec * 1000).toDateString();
 function dayLabel(sec) {
   const d = new Date(sec * 1000), t = new Date();
-  if (d.toDateString() === t.toDateString()) return 'Сегодня';
-  t.setDate(t.getDate() - 1); if (d.toDateString() === t.toDateString()) return 'Вчера';
-  return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
+  if (d.toDateString() === t.toDateString()) return 'Today';
+  t.setDate(t.getDate() - 1); if (d.toDateString() === t.toDateString()) return 'Yesterday';
+  return d.toLocaleDateString('en-US', { day: 'numeric', month: 'long' });
 }
-const dayTime = (sec) => (dayKey(sec) === new Date().toDateString() ? hm(sec) : new Date(sec * 1000).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }));
-const size = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + ' МБ' : Math.max(1, Math.round(n / 1024)) + ' КБ');
+const dayTime = (sec) => (dayKey(sec) === new Date().toDateString() ? hm(sec) : new Date(sec * 1000).toLocaleDateString('en-US', { day: 'numeric', month: 'short' }));
+const size = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
 
 let openItem = null;   // открытый чат (сохраняется, даже если запрос ушёл из очереди)
 let replyTo = null;
@@ -793,15 +793,15 @@ function openChat(k, fromList) {
   if (!openItem.entity) {
     const it = openItem;
     $('chatPane').classList.remove('hidden'); $('chatEmpty').classList.add('hidden');
-    $('msgs').innerHTML = '<div class="empty">Загружаю…</div>';
-    findEntity(it).then((e) => { if (openItem !== it) return; if (!e) { $('msgs').innerHTML = '<div class="empty">Чат не найден в этом аккаунте.</div>'; return; } it.entity = e; openChat(k, it); });
+    $('msgs').innerHTML = '<div class="empty">Loading…</div>';
+    findEntity(it).then((e) => { if (openItem !== it) return; if (!e) { $('msgs').innerHTML = '<div class="empty">Chat not found in this account.</div>'; return; } it.entity = e; openChat(k, it); });
     return;
   }
   replyTo = queue[k] && openItem.kind === 'group' ? openItem.lastId : null;
   chatMsgs = []; pending = [];
   $('chatPane').classList.remove('hidden'); $('chatEmpty').classList.add('hidden');
   $('replyText').value = ''; renderPending(); renderReplyBar();
-  $('msgs').innerHTML = '<div class="empty">Загружаю…</div>';
+  $('msgs').innerHTML = '<div class="empty">Loading…</div>';
   if (groups[k]) { groups[k].unread = 0; groups[k].ment = 0; renderGroups(); }
   const Lr = live[openItem.acc]; if (Lr) Lr.c.markAsRead(openItem.entity).catch(() => {});
   renderQueue(); if (mode === 'all') renderAllChats(); renderChatHead(); loadChat(true);
@@ -813,22 +813,22 @@ function renderChatHead() {
   const k = openItem.k, cl = claims[k], q = queue[k], mine = cl && cl.uid === me.uid;
   $('chatAva').innerHTML = avatar(openItem.title, openItem.chatId);
   $('chatTitle').innerHTML = esc((openItem.kind === 'group' ? '👥 ' : '') + openItem.title) + ' ' + accTag(openItem.acc);
-  let sub = openItem.kind === 'group' ? 'группа' : '';
+  let sub = openItem.kind === 'group' ? 'group' : '';
   const ca = Math.floor((cl ? cl.at : 0) / 1000);
-  if (mine) sub = 'В работе <b data-since="' + ca + '">' + clock(nowSec() - ca) + '</b> · взяли в ' + hm(ca);
-  else if (q) sub = 'Ждёт <b data-since="' + q.firstAt + '">' + clock(nowSec() - q.firstAt) + '</b> · с ' + hm(q.firstAt);
+  if (mine) sub = 'In progress <b data-since="' + ca + '">' + clock(nowSec() - ca) + '</b> · taken at ' + hm(ca);
+  else if (q) sub = 'Waiting <b data-since="' + q.firstAt + '">' + clock(nowSec() - q.firstAt) + '</b> · since ' + hm(q.firstAt);
   $('chatSub').innerHTML = sub;
-  $('claimInfo').innerHTML = cl && !mine ? '🔒 В работе у <b>' + esc(cl.name) + '</b>' : '';
+  $('claimInfo').innerHTML = cl && !mine ? '🔒 Taken by <b>' + esc(cl.name) + '</b>' : '';
   $('claimBtn').classList.toggle('hidden', !!mine || (!q && !cl));
-  $('claimBtn').textContent = cl ? 'Забрать себе' : 'Взял в работу';
+  $('claimBtn').textContent = cl ? 'Take over' : 'Take';
   $('finishBtn').classList.toggle('hidden', !mine);
   $('releaseBtn').classList.toggle('hidden', !mine);
   $('doneBtn').classList.toggle('hidden', !q || !!cl || openItem.kind === 'group');
   $('skipBtn').classList.toggle('hidden', !q || !!cl || openItem.kind !== 'group');
   const gf = groupFlags[k] || {};
   $('hideBtn').classList.toggle('hidden', me.role !== 'admin' || openItem.kind !== 'group');
-  $('hideBtn').textContent = gf.hidden ? 'Вернуть группу в «Новые»' : 'Скрыть группу из «Новых»';
-  $('grpFlag').innerHTML = openItem.kind === 'group' ? (gf.hidden ? '<span class="tag closed">скрыта из «Новых»</span>' : gf.working ? '<span class="tag done">рабочая группа</span>' : '') : '';
+  $('hideBtn').textContent = gf.hidden ? 'Return group to “New”' : 'Hide group from “New”';
+  $('grpFlag').innerHTML = openItem.kind === 'group' ? (gf.hidden ? '<span class="tag closed">hidden from “New”</span>' : gf.working ? '<span class="tag done">work group</span>' : '') : '';
 }
 
 /* Задача = один запрос от «Взял в работу» до «Закончил». Хранится в replies/{id}. */
@@ -881,7 +881,7 @@ $('hideBtn').onclick = async () => {
 $('claimBtn').onclick = async () => {
   if (!openItem) return;
   const cl = claims[openItem.k];
-  if (cl && cl.uid !== me.uid && !confirm('Этот чат в работе у ' + cl.name + '. Забрать себе?')) return;
+  if (cl && cl.uid !== me.uid && !confirm('This chat is taken by ' + cl.name + '. Take it over?')) return;
   try { await claimTask(openItem); renderQueue(); renderChatHead(); }
   catch (e) { alert(friendly(e)); }
 };
@@ -891,20 +891,20 @@ $('finishBtn').onclick = async () => {
   renderQueue(); renderChatHead();
 };
 $('releaseBtn').onclick = async () => {
-  if (!openItem || !confirm('Вернуть чат в «Новые», чтобы его взял кто-то другой?')) return;
+  if (!openItem || !confirm('Return this chat to “New” so someone else can take it?')) return;
   const cl = claims[openItem.k];
   if (cl && cl.task) await updateDoc(doc(db, 'replies', cl.task), { state: 'released', finishAt: Date.now(), closed: true }).catch(() => {});
   await deleteDoc(doc(db, 'claims', openItem.k)).catch(() => {});
 };
 $('doneBtn').onclick = async () => {
-  if (!openItem || !confirm('Закрыть запрос без ответа? (например, водитель сам решил вопрос)')) return;
+  if (!openItem || !confirm('Close the request without a reply? (e.g. the driver solved it)')) return;
   try { await claimTask(openItem); await finishTask(openItem.k, true); } catch (e) { alert(friendly(e)); }
   renderQueue(); renderChatHead();
 };
 
 async function loadChat(scrollDown, older) {
   const it = openItem; if (!it) return;
-  const L = live[it.acc]; if (!L) { $('msgs').innerHTML = '<div class="empty">Аккаунт не подключён на этом компьютере.</div>'; return; }
+  const L = live[it.acc]; if (!L) { $('msgs').innerHTML = '<div class="empty">This account is not connected on this computer.</div>'; return; }
   const box = $('msgs');
   try {
     const opts = { limit: 40 };
@@ -929,7 +929,7 @@ async function loadChat(scrollDown, older) {
 function quoteOf(id) {
   const m = chatMsgs.find((x) => x.id === id);
   if (!m) return '';
-  const who = m.out ? 'Вы' : titleOf(m.sender);
+  const who = m.out ? 'You' : titleOf(m.sender);
   return `<div class="quote" data-jump="${id}"><b>${esc(who)}</b><div>${esc(preview(m))}</div></div>`;
 }
 
@@ -941,16 +941,16 @@ function mediaHtml(m) {
     if (big) { const k = Math.min(360 / big.w, 400 / big.h, 1.5); w = Math.round(big.w * k); h = Math.round(big.h * k); }
     return `<div class="media photo" data-media="${id}" style="width:${w}px;max-width:100%;aspect-ratio:${w}/${h}"><div class="ph shimmer"></div></div>`;
   }
-  if (m.sticker) return `<div class="media sticker" data-media="${id}"><div class="ph">стикер</div></div>`;
+  if (m.sticker) return `<div class="media sticker" data-media="${id}"><div class="ph">sticker</div></div>`;
   if (m.voice || m.audio) {
     const d = m.document; const a = (d.attributes || []).find((x) => x.className === 'DocumentAttributeAudio');
-    return `<div class="media audio" data-media="${id}" data-play="1"><button class="round">▶</button><span>${m.voice ? 'Голосовое' : esc(fileName(m))} · ${a ? dur(a.duration) : ''}</span></div>`;
+    return `<div class="media audio" data-media="${id}" data-play="1"><button class="round">▶</button><span>${m.voice ? 'Voice message' : esc(fileName(m))} · ${a ? dur(a.duration) : ''}</span></div>`;
   }
-  if (m.video || m.gif) return `<div class="media video" data-media="${id}" data-play="1"><div class="ph">🎬 видео · ${size(+m.document.size)}<br><button class="ghost small">Открыть</button></div></div>`;
-  if (m.document) return `<div class="media doc" data-media="${id}"><span class="fi">📄</span><span><b>${esc(fileName(m))}</b><br><span class="mute small">${size(+m.document.size)}</span></span><button class="ghost small" data-save="1">Скачать</button></div>`;
-  if (m.geo) return `<div class="media"><a target="_blank" rel="noopener" href="https://maps.google.com/?q=${m.geo.lat},${m.geo.long}">📍 Локация на карте</a></div>`;
+  if (m.video || m.gif) return `<div class="media video" data-media="${id}" data-play="1"><div class="ph">🎬 video · ${size(+m.document.size)}<br><button class="ghost small">Open</button></div></div>`;
+  if (m.document) return `<div class="media doc" data-media="${id}"><span class="fi">📄</span><span><b>${esc(fileName(m))}</b><br><span class="mute small">${size(+m.document.size)}</span></span><button class="ghost small" data-save="1">Download</button></div>`;
+  if (m.geo) return `<div class="media"><a target="_blank" rel="noopener" href="https://maps.google.com/?q=${m.geo.lat},${m.geo.long}">📍 Location on map</a></div>`;
   if (m.contact) return `<div class="media">👤 ${esc(m.contact.firstName || '')} ${esc(m.contact.phoneNumber || '')}</div>`;
-  if (m.media) return '<div class="media mute">[вложение]</div>';
+  if (m.media) return '<div class="media mute">[attachment]</div>';
   return '';
 }
 const it_mkey = (m) => openItem.acc + ':' + openItem.chatId + ':' + m.id;
@@ -964,21 +964,21 @@ function fileName(m) {
 
 function renderMsgs(maybeMore) {
   const it = openItem, box = $('msgs');
-  let h = '<div class="more"><button class="ghost small" id="olderBtn">Загрузить раньше</button></div>';
+  let h = '<div class="more"><button class="ghost small" id="olderBtn">Load earlier</button></div>';
   let lastDay = '', lastSender = '';
   for (const m of chatMsgs) {
     const dk = dayKey(m.date);
     if (dk !== lastDay) { h += `<div class="day"><span>${dayLabel(m.date)}</span></div>`; lastDay = dk; lastSender = ''; }
-    if (m.className === 'MessageService') { h += `<div class="day"><span class="small">служебное сообщение</span></div>`; continue; }
+    if (m.className === 'MessageService') { h += `<div class="day"><span class="small">service message</span></div>`; continue; }
     const sid = m.senderId ? String(m.senderId) : '';
     let who = '';
     if (it.kind === 'group' && !m.out && sid !== lastSender) who = `<div class="who" style="color:${colorOf(sid)}">${esc(titleOf(m.sender))}</div>`;
     lastSender = m.out ? 'me' : sid;
     const q = m.replyTo && m.replyTo.replyToMsgId ? quoteOf(m.replyTo.replyToMsgId) : '';
     const text = m.message ? '<div class="txt">' + linkify(esc(m.message)).replace(/\n/g, '<br>') + '</div>' : '';
-    const fwd = m.fwdFrom ? '<div class="fwd small">↪ Переслано</div>' : '';
+    const fwd = m.fwdFrom ? '<div class="fwd small">↪ Forwarded</div>' : '';
     h += `<div class="msg ${m.out ? 'out' : 'in'}${m.mentioned ? ' ment' : ''}${replyTo === m.id ? ' rt' : ''}" data-id="${m.id}">${who}${fwd}${q}${mediaHtml(m)}${text}
-      <div class="tm">${m.editDate ? 'изм. ' : ''}${hm(m.date)}${m.out ? ' ✓' : ''}</div><button class="rbtn" title="Ответить" data-reply="${m.id}">↩</button></div>`;
+      <div class="tm">${m.editDate ? 'edited ' : ''}${hm(m.date)}${m.out ? ' ✓' : ''}</div><button class="rbtn" title="Reply" data-reply="${m.id}">↩</button></div>`;
   }
   box.innerHTML = h;
   $('olderBtn').onclick = () => loadChat(false, true);
@@ -993,7 +993,7 @@ function renderReplyBar() {
   keepBottom();
   const m = replyTo && chatMsgs.find((x) => x.id === replyTo);
   $('replyBar').classList.toggle('hidden', !replyTo);
-  $('replyBarText').innerHTML = replyTo ? ('Ответ на: <b>' + esc(m ? (m.out ? 'Вы' : titleOf(m.sender)) : '') + '</b> ' + esc(m ? preview(m) : '')) : '';
+  $('replyBarText').innerHTML = replyTo ? ('Reply to: <b>' + esc(m ? (m.out ? 'You' : titleOf(m.sender)) : '') + '</b> ' + esc(m ? preview(m) : '')) : '';
 }
 $('replyCancel').onclick = () => { replyTo = null; renderReplyBar(); markReply(); };
 
@@ -1010,16 +1010,16 @@ function findMsg(mk) { const id = +mk.split(':').pop(); return chatMsgs.find((m)
 async function getMedia(mk, opts) {
   const ck = mk + (opts && opts.thumb != null ? ':t' : '');
   if (mediaCache.has(ck)) return mediaCache.get(ck);
-  const m = findMsg(mk); const L = live[openItem.acc]; if (!m || !L) throw new Error('нет сообщения');
+  const m = findMsg(mk); const L = live[openItem.acc]; if (!m || !L) throw new Error('no message');
   let how = '';
   const buf = await dl(async () => {
     if (m.photo && !(opts && opts.thumb != null)) {
       try { const b = await downloadPhotoFull(L.c, m.photo); how = photoInfo; return b; }
-      catch (e) { how = 'запасной способ (' + ((e && (e.errorMessage || e.message)) || e) + ')'; return L.c.downloadMedia(m, {}); }
+      catch (e) { how = 'fallback (' + ((e && (e.errorMessage || e.message)) || e) + ')'; return L.c.downloadMedia(m, {}); }
     }
     return L.c.downloadMedia(m, opts || {});
   });
-  if (!buf || !buf.length) throw new Error('пусто');
+  if (!buf || !buf.length) throw new Error('empty');
   const type = m.photo || (opts && opts.thumb != null) ? 'image/jpeg' : (m.document && m.document.mimeType) || 'application/octet-stream';
   const r = { url: URL.createObjectURL(new Blob([buf], { type })), name: fileName(m), how, bytes: buf.length };
   mediaCache.set(ck, r);
@@ -1033,7 +1033,7 @@ async function downloadPhotoFull(c, ph) {
   if (!sizes.length) return c.downloadMedia({ photo: ph });
   sizes.sort((a, b) => a.w * a.h - b.w * b.h);
   const sz = sizes[sizes.length - 1];
-  photoInfo = 'размер ' + sz.type + ' ' + sz.w + '×' + sz.h + ' (варианты: ' + (ph.sizes || []).map((x) => x.type || x.className).join(',') + ')';
+  photoInfo = 'size ' + sz.type + ' ' + sz.w + '×' + sz.h + ' (variants: ' + (ph.sizes || []).map((x) => x.type || x.className).join(',') + ')';
   const total = sz.className === 'PhotoSizeProgressive' ? Math.max(...sz.sizes) : sz.size;
   const loc = new Api.InputPhotoFileLocation({ id: ph.id, accessHash: ph.accessHash, fileReference: ph.fileReference, thumbSize: sz.type });
   const MB = 1048576;
@@ -1060,20 +1060,20 @@ function hydrateMedia(el) {
   const mk = el.dataset.media; const m = findMsg(mk); if (!m) return;
   if (m.photo || m.sticker) {
     const animated = m.sticker && /tgsticker|webm/.test((m.document && m.document.mimeType) || '');
-    if (animated) { el.innerHTML = '<div class="ph">стикер</div>'; return; }
+    if (animated) { el.innerHTML = '<div class="ph">sticker</div>'; return; }
     getMedia(mk).then((r) => {
-      el.innerHTML = `<img src="${r.url}" alt="" draggable="false">` + (m.photo ? '<button class="save" title="Сохранить">⬇</button>' : '');
+      el.innerHTML = `<img src="${r.url}" alt="" draggable="false">` + (m.photo ? '<button class="save" title="Save">⬇</button>' : '');
       const img = el.querySelector('img'); img.onclick = () => openViewer(r, mk);
       el.classList.add('loaded');
       img.onload = () => { if (stick) $('msgs').scrollTop = $('msgs').scrollHeight; };
       const s = el.querySelector('.save'); if (s) s.onclick = (e) => { e.stopPropagation(); saveAs(r); };
-    }).catch(() => { el.innerHTML = '<div class="ph">не удалось загрузить</div>'; });
+    }).catch(() => { el.innerHTML = '<div class="ph">failed to load</div>'; });
     return;
   }
   if (m.voice || m.audio) {
     el.querySelector('button').onclick = async () => {
       el.querySelector('button').textContent = '…';
-      try { const r = await getMedia(mk); el.innerHTML = `<audio controls autoplay src="${r.url}"></audio><button class="ghost small" title="Сохранить">⬇</button>`; el.querySelector('button').onclick = () => saveAs(r); }
+      try { const r = await getMedia(mk); el.innerHTML = `<audio controls autoplay src="${r.url}"></audio><button class="ghost small" title="Save">⬇</button>`; el.querySelector('button').onclick = () => saveAs(r); }
       catch (e) { el.querySelector('button').textContent = '!'; }
     };
     return;
@@ -1081,15 +1081,15 @@ function hydrateMedia(el) {
   if (m.video || m.gif) {
     getMedia(mk, { thumb: 0 }).then((t) => { const ph = el.querySelector('.ph'); if (ph) { ph.style.backgroundImage = `url(${t.url})`; ph.classList.add('thumb'); } }).catch(() => {});
     el.querySelector('button').onclick = async () => {
-      el.querySelector('button').textContent = 'Загружаю…';
-      try { const r = await getMedia(mk); el.innerHTML = `<video controls autoplay ${m.gif ? 'loop muted' : ''} src="${r.url}"></video><button class="save" title="Сохранить">⬇</button>`; el.querySelector('.save').onclick = () => saveAs(r); }
-      catch (e) { el.querySelector('button').textContent = 'Ошибка'; }
+      el.querySelector('button').textContent = 'Loading…';
+      try { const r = await getMedia(mk); el.innerHTML = `<video controls autoplay ${m.gif ? 'loop muted' : ''} src="${r.url}"></video><button class="save" title="Save">⬇</button>`; el.querySelector('.save').onclick = () => saveAs(r); }
+      catch (e) { el.querySelector('button').textContent = 'Error'; }
     };
     return;
   }
   if (m.document) {
     const b = el.querySelector('[data-save]');
-    b.onclick = async () => { b.textContent = 'Загружаю…'; try { saveAs(await getMedia(mk)); b.textContent = 'Скачать'; } catch (e) { b.textContent = 'Ошибка'; } };
+    b.onclick = async () => { b.textContent = 'Loading…'; try { saveAs(await getMedia(mk)); b.textContent = 'Download'; } catch (e) { b.textContent = 'Error'; } };
   }
 }
 /* просмотр фото: на весь экран, листание стрелками, увеличение по клику */
@@ -1107,8 +1107,8 @@ function showViewer(r, mk) {
   img.classList.remove('in'); img.src = r.url;
   img.onload = () => { img.classList.add('in'); $('viewerInfo').textContent = img.naturalWidth + '×' + img.naturalHeight + ' · ' + size(r.bytes || 0); };
   const m = findMsg(mk);
-  $('viewerCap').textContent = m ? ((m.out ? 'Вы' : titleOf(m.sender)) + ' · ' + dayLabel(m.date) + ' ' + hm(m.date)) : '';
-  $('vCount').textContent = vList.length > 1 ? (vIdx + 1) + ' из ' + vList.length : '';
+  $('viewerCap').textContent = m ? ((m.out ? 'You' : titleOf(m.sender)) + ' · ' + dayLabel(m.date) + ' ' + hm(m.date)) : '';
+  $('vCount').textContent = vList.length > 1 ? (vIdx + 1) + ' of ' + vList.length : '';
   $('vPrev').classList.toggle('hidden', vIdx <= 0);
   $('vNext').classList.toggle('hidden', vIdx >= vList.length - 1);
   $('viewerSave').onclick = (e) => { e.stopPropagation(); saveAs(r); };
@@ -1173,7 +1173,7 @@ $('micBtn').onclick = async () => {
     recStart = Date.now();
     $('recBar').classList.remove('hidden'); $('composer').classList.add('hidden');
     recTimer = setInterval(() => { const s = Math.round((Date.now() - recStart) / 1000); $('recTime').textContent = Math.floor(s / 60) + ':' + pad(s % 60); }, 250);
-  } catch (e) { rec = null; alert('Нет доступа к микрофону. Разрешите его в браузере (значок слева от адреса).'); }
+  } catch (e) { rec = null; alert('No microphone access. Allow it in the browser (icon left of the address bar).'); }
 };
 function stopRec(cancel) {
   recCancel = cancel; clearInterval(recTimer); $('recTime').textContent = '0:00';
@@ -1183,7 +1183,7 @@ function stopRec(cancel) {
 $('recSend').onclick = () => stopRec(false);
 $('recCancel').onclick = () => stopRec(true);
 
-function progress(p) { $('upProgress').classList.toggle('hidden', p == null); if (p != null) $('upProgress').textContent = 'Отправка… ' + Math.round(p * 100) + '%'; }
+function progress(p) { $('upProgress').classList.toggle('hidden', p == null); if (p != null) $('upProgress').textContent = 'Sending… ' + Math.round(p * 100) + '%'; }
 
 async function afterSent(it, sentAt) {
   sentAt = sentAt || Date.now();
@@ -1229,7 +1229,7 @@ async function send() {
   const it = openItem; if (!it) return;
   const text = $('replyText').value.trim();
   if (!text && !pending.length) return;
-  const L = live[it.acc]; if (!L) return alert('Аккаунт Telegram не подключён на этом компьютере.');
+  const L = live[it.acc]; if (!L) return alert('The Telegram account is not connected on this computer.');
   $('sendBtn').disabled = true;
   try {
     if (pending.length) {
@@ -1253,20 +1253,20 @@ $('replyText').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.pr
 
 
 /* ---------------- руководитель: сотрудники и отчёт ---------------- */
-function partLabel(p) { return split.parts > 1 ? (p ? 'Часть ' + p : 'Все чаты') : ''; }
+function partLabel(p) { return split.parts > 1 ? (p ? 'Part ' + p : 'All chats') : ''; }
 function partSelect(uid, cur) {
   if (!(split.parts > 1)) return '<span class="mute">—</span>';
-  let o = '<option value="0"' + (!cur ? ' selected' : '') + '>все чаты</option>';
-  for (let i = 1; i <= split.parts; i++) o += '<option value="' + i + '"' + (cur === i ? ' selected' : '') + '>часть ' + i + '</option>';
+  let o = '<option value="0"' + (!cur ? ' selected' : '') + '>all chats</option>';
+  for (let i = 1; i <= split.parts; i++) o += '<option value="' + i + '"' + (cur === i ? ' selected' : '') + '>part ' + i + '</option>';
   return '<select data-part="' + uid + '">' + o + '</select>';
 }
 function renderEmployees() {
   $('splitParts').value = String(split.parts || 1); $('splitOver').value = String(split.overflowMin || 10);
   const list = Object.entries(employees).sort((a, b) => (a[1].name || '').localeCompare(b[1].name || ''));
-  $('empList').innerHTML = '<table><tr><th>Имя</th><th>Логин</th><th>Роль</th><th>Чаты</th><th>Статус</th><th></th></tr>' + list.map(([uid, e]) =>
-    `<tr><td>${esc(e.name)}</td><td>${esc(e.login)}</td><td>${e.role === 'admin' ? 'руководитель' : 'сотрудник'}</td><td>${partSelect(uid, e.part || 0)}</td>
-     <td>${e.active === false ? '<span class="warn">отключён</span>' : '<span class="ok">активен</span>'}</td>
-     <td>${uid === me.uid ? '' : `<a href="#" data-u="${uid}">${e.active === false ? 'включить' : 'отключить'}</a>`}</td></tr>`).join('') + '</table>';
+  $('empList').innerHTML = '<table><tr><th>Name</th><th>Login</th><th>Role</th><th>Chats</th><th>Status</th><th></th></tr>' + list.map(([uid, e]) =>
+    `<tr><td>${esc(e.name)}</td><td>${esc(e.login)}</td><td>${e.role === 'admin' ? 'manager' : 'employee'}</td><td>${partSelect(uid, e.part || 0)}</td>
+     <td>${e.active === false ? '<span class="warn">disabled</span>' : '<span class="ok">active</span>'}</td>
+     <td>${uid === me.uid ? '' : `<a href="#" data-u="${uid}">${e.active === false ? 'enable' : 'disable'}</a>`}</td></tr>`).join('') + '</table>';
   $('empList').querySelectorAll('select[data-part]').forEach((sel) => {
     sel.onchange = async () => { try { await updateDoc(doc(db, 'employees', sel.dataset.part), { part: +sel.value }); if (sel.dataset.part === me.uid) { me.part = +sel.value; renderQueue(); } } catch (x) { alert(friendly(x)); } };
   });
@@ -1277,14 +1277,14 @@ function renderEmployees() {
 
 $('splitSave').onclick = async () => {
   const parts = Math.max(1, Math.min(6, +$('splitParts').value || 1)), overflowMin = Math.max(1, +$('splitOver').value || 10);
-  try { await setDoc(doc(db, 'config', 'split'), { parts, overflowMin }); note('splitMsg', parts > 1 ? 'Сохранено. Теперь выберите каждому сотруднику его часть в таблице ниже.' : 'Деление выключено, все видят все чаты.'); }
+  try { await setDoc(doc(db, 'config', 'split'), { parts, overflowMin }); note('splitMsg', parts > 1 ? 'Saved. Now pick a part for each employee in the table below.' : 'Splitting is off, everyone sees all chats.'); }
   catch (e) { note('splitMsg', friendly(e), true); }
 };
 $('addEmp').onclick = async () => {
   const name = $('eName').value.trim(), l = $('eLogin').value.trim(), p = $('ePw').value;
-  if (!name || !l || p.length < 6) return note('empMsg', 'Нужны имя, логин и пароль (минимум 6 символов).', true);
-  if (!/^[a-z0-9._-]+$/i.test(l)) return note('empMsg', 'Логин только латиницей и цифрами, например ali или ali.k', true);
-  note('empMsg', 'Создаю…');
+  if (!name || !l || p.length < 6) return note('empMsg', 'Name, login and password are required (at least 6 characters).', true);
+  if (!/^[a-z0-9._-]+$/i.test(l)) return note('empMsg', 'Login must use Latin letters and digits only, e.g. ali or ali.k', true);
+  note('empMsg', 'Creating…');
   try {
     // отдельный экземпляр, чтобы не выйти из своего аккаунта
     const sec = initializeApp(cfg, 'add-' + Date.now());
@@ -1292,20 +1292,20 @@ $('addEmp').onclick = async () => {
     await signOut(getAuth(sec));
     await setDoc(doc(db, 'employees', cred.user.uid), { name, login: l.toLowerCase(), role: $('eRole').value, active: true, created: Date.now() });
     $('eName').value = ''; $('eLogin').value = ''; $('ePw').value = '';
-    note('empMsg', 'Готово. Передайте сотруднику логин «' + esc(l.toLowerCase()) + '» и пароль.');
+    note('empMsg', 'Done. Give the employee the login “' + esc(l.toLowerCase()) + '” and the password.');
   } catch (e) { note('empMsg', friendly(e), true); }
 };
 
 $('chPw').onclick = async () => {
-  const p = prompt('Новый пароль (минимум 6 символов):'); if (!p) return;
-  try { await updatePassword(auth.currentUser, p); alert('Пароль изменён.'); }
-  catch (e) { alert(/requires-recent-login/.test(e.code || '') ? 'Выйдите и войдите заново, потом повторите.' : friendly(e)); }
+  const p = prompt('New password (at least 6 characters):'); if (!p) return;
+  try { await updatePassword(auth.currentUser, p); alert('Password changed.'); }
+  catch (e) { alert(/requires-recent-login/.test(e.code || '') ? 'Sign out and back in, then try again.' : friendly(e)); }
 };
 
 $('repBtn').onclick = async () => {
   const d1 = $('rd1').value, d2 = $('rd2').value;
-  if (!d1 || !d2 || d1 > d2) return note('repMsg', 'Проверьте даты.', true);
-  note('repMsg', 'Считаю…');
+  if (!d1 || !d2 || d1 > d2) return note('repMsg', 'Check the dates.', true);
+  note('repMsg', 'Calculating…');
   try {
     const qs = await getDocs(query(collection(db, 'replies'), where('shiftDay', '>=', d1), where('shiftDay', '<=', d2)));
     const rows = []; qs.forEach((d) => rows.push(d.data()));
@@ -1314,7 +1314,7 @@ $('repBtn').onclick = async () => {
     const ss = await getDocs(query(collection(db, 'skips'), where('shiftDay', '>=', d1), where('shiftDay', '<=', d2)));
     const srow = []; ss.forEach((d) => srow.push(d.data()));
     renderReport(rows, crow, srow);
-    note('repMsg', rows.length ? '' : 'За эти даты ответов через программу нет.');
+    note('repMsg', rows.length ? '' : 'No replies through the app for these dates.');
   } catch (e) { note('repMsg', friendly(e), true); }
 };
 
@@ -1332,30 +1332,30 @@ const fmt = (x) => (x == null ? '—' : dur(x));
 function statRow(label, s) {
   return `<tr><td>${label}</td><td class="n">${s.n}</td><td class="n">${fmt(s.resp)}</td><td class="n">${s.fast == null ? '—' : Math.round(s.fast * 100) + '%'}</td><td class="n">${fmt(s.hand)}</td><td class="n">${s.closed}</td><td class="n">${s.open}</td></tr>`;
 }
-const HEAD = '<tr><th></th><th class="n">Закончено</th><th class="n">Время до ответа</th><th class="n">Ответ до 5 мин</th><th class="n">Время работы</th><th class="n">Без ответа</th><th class="n">Не закончено</th></tr>';
+const HEAD = '<tr><th></th><th class="n">Done</th><th class="n">Time to reply</th><th class="n">Replied within 5 min</th><th class="n">Work time</th><th class="n">No reply</th><th class="n">Not finished</th></tr>';
 function renderReport(rows, callRows, skipRows) {
   const by = (f) => { const m = {}; rows.forEach((r) => { (m[f(r)] = m[f(r)] || []).push(r); }); return m; };
   const emp = by((r) => r.name);
-  let h = '<p class="small mute">Время до ответа: от первого сообщения водителя до первого ответа. Время работы: от «Взял в работу» до «Закончил».</p>';
-  h += '<h3>По сотрудникам</h3><table>' + HEAD + Object.keys(emp).sort().map((n) => statRow(esc(n), stats(emp[n]))).join('') + statRow('<b>Всего</b>', stats(rows)) + '</table>';
+  let h = '<p class="small mute">Time to reply: from the driver’s first message to the first reply. Work time: from “Take” to “Done”.</p>';
+  h += '<h3>By employee</h3><table>' + HEAD + Object.keys(emp).sort().map((n) => statRow(esc(n), stats(emp[n]))).join('') + statRow('<b>Total</b>', stats(rows)) + '</table>';
   const sh = by((r) => r.doneShift || (r.shiftDay + '_' + r.shift));
-  h += '<h3>По сменам</h3><table>' + HEAD.replace('<th></th>', '<th>Смена</th>') + Object.keys(sh).sort().map((n) => {
+  h += '<h3>By shift</h3><table>' + HEAD.replace('<th></th>', '<th>Shift</th>') + Object.keys(sh).sort().map((n) => {
     const who = [...new Set(sh[n].map((r) => r.name))].join(', ');
     return statRow(esc(n.replace('_', ' · ')) + '<div class="mute small">' + esc(who) + '</div>', stats(sh[n]));
   }).join('') + '</table>';
   callRows = callRows || [];
   if (callRows.length) {
     const ans = callRows.filter((c) => c.state === 'answered'), miss = callRows.filter((c) => c.state === 'missed');
-    const per = {}; ans.forEach((c) => { const n = c.takenBy || 'не отмечено'; per[n] = per[n] || { n: 0, t: 0 }; per[n].n++; per[n].t += c.duration || 0; });
-    h += '<h3>Звонки</h3><p class="small">Всего: <b>' + callRows.length + '</b> · принято: <b>' + ans.length + '</b> · пропущено: <b class="warn">' + miss.length + '</b></p>';
-    h += '<table><tr><th>Кто взял трубку</th><th class="n">Звонков</th><th class="n">Общее время</th></tr>' + Object.keys(per).sort().map((n) => '<tr><td>' + esc(n) + '</td><td class="n">' + per[n].n + '</td><td class="n">' + dur(per[n].t) + '</td></tr>').join('') + '</table>';
+    const per = {}; ans.forEach((c) => { const n = c.takenBy || 'not marked'; per[n] = per[n] || { n: 0, t: 0 }; per[n].n++; per[n].t += c.duration || 0; });
+    h += '<h3>Calls</h3><p class="small">Total: <b>' + callRows.length + '</b> · answered: <b>' + ans.length + '</b> · missed: <b class="warn">' + miss.length + '</b></p>';
+    h += '<table><tr><th>Who answered</th><th class="n">Calls</th><th class="n">Total time</th></tr>' + Object.keys(per).sort().map((n) => '<tr><td>' + esc(n) + '</td><td class="n">' + per[n].n + '</td><td class="n">' + dur(per[n].t) + '</td></tr>').join('') + '</table>';
   }
   skipRows = (skipRows || []).sort((a, b) => b.at - a.at);
   if (skipRows.length) {
     const per = {}; skipRows.forEach((x) => { per[x.name] = (per[x.name] || 0) + 1; });
-    h += '<h3>Пропуски</h3><p class="small">' + Object.keys(per).sort().map((n) => esc(n) + ': <b>' + per[n] + '</b>').join(' · ') + '</p>';
-    h += '<div class="scroll" style="max-height:360px"><table><tr><th>Кто</th><th>Когда</th><th>Группа</th><th>Аккаунт</th><th class="n">Сообщений</th><th></th></tr>' + skipRows.map((x, i) =>
-      `<tr><td>${esc(x.name)}</td><td>${new Date(x.at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td><td>${esc(x.chat)}</td><td>${esc(x.accName || '')}</td><td class="n">${x.count || 1}</td><td><a href="#" data-skip="${i}">открыть</a></td></tr>`).join('') + '</table></div>';
+    h += '<h3>Skips</h3><p class="small">' + Object.keys(per).sort().map((n) => esc(n) + ': <b>' + per[n] + '</b>').join(' · ') + '</p>';
+    h += '<div class="scroll" style="max-height:360px"><table><tr><th>Who</th><th>When</th><th>Group</th><th>Account</th><th class="n">Messages</th><th></th></tr>' + skipRows.map((x, i) =>
+      `<tr><td>${esc(x.name)}</td><td>${new Date(x.at).toLocaleString('en-US', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td><td>${esc(x.chat)}</td><td>${esc(x.accName || '')}</td><td class="n">${x.count || 1}</td><td><a href="#" data-skip="${i}">open</a></td></tr>`).join('') + '</table></div>';
   }
   $('report').innerHTML = h;
   $('report').querySelectorAll('[data-skip]').forEach((a) => {

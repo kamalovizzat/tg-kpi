@@ -285,6 +285,40 @@
   .qi:hover{transform:translateX(2px)}
   .login input{padding:10px 12px}
   .login button#loginBtn{width:100%;padding:10px;font-weight:600;margin-top:4px}
+  /* v17: Telegram-Desktop-like chat */
+  #ctxMenu{position:fixed;top:0;left:0;right:auto;min-width:210px;transform-origin:top left}
+  .reacts{display:flex;gap:2px;padding:2px 2px 6px;border-bottom:1px solid var(--line);margin-bottom:4px}
+  .reacts button{background:transparent;font-size:20px;padding:4px 6px;border-radius:10px}
+  .reacts button:hover{background:rgba(1,117,70,.1);transform:scale(1.2);box-shadow:none;filter:none}
+  .rx{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 2px;clear:both}
+  .rx button{background:rgba(1,117,70,.1);color:var(--ink);border:1px solid transparent;border-radius:999px;padding:1px 8px;font-size:13px}
+  .rx button.me{background:var(--brand);color:#fff}
+  .msg .tm .tk{color:var(--brand);font-weight:700;letter-spacing:-3px;margin-left:3px}
+  .msg .tm .tk.one{letter-spacing:0}
+  .msg.sel{box-shadow:0 0 0 2px var(--brand)}
+  .svc span{background:rgba(0,0,0,.22);font-size:12px}
+  mark{background:#fde68a;color:inherit;border-radius:3px;padding:0 1px}
+  #pinBar{display:flex;align-items:center;gap:10px;padding:6px 14px;background:var(--card);border-bottom:1px solid var(--line);cursor:pointer;font-size:13px}
+  #pinBar .pl{border-left:3px solid var(--brand);padding-left:8px;flex:1;min-width:0}
+  #pinBar .pl div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--mute)}
+  #pinBar b{color:var(--brand)}
+  #pinBar:hover{background:rgba(1,117,70,.05)}
+  #searchBar{display:flex;align-items:center;gap:8px;padding:6px 14px;background:var(--card);border-bottom:1px solid var(--line)}
+  #searchBar input{flex:1}
+  #searchBar .sbtn{background:transparent;color:var(--ink);padding:4px 8px}
+  #toBottom{position:absolute;right:22px;bottom:96px;width:44px;height:44px;border-radius:50%;background:var(--card);color:var(--ink);box-shadow:0 4px 14px rgba(0,0,0,.2);font-size:20px;padding:0;opacity:0;transform:translateY(12px) scale(.9);pointer-events:none;z-index:5}
+  #toBottom.show{opacity:1;transform:none;pointer-events:auto}
+  #toBottom:hover{background:var(--brand);color:#fff}
+  #toBottom i{position:absolute;top:-6px;right:-4px;background:var(--brand);color:#fff;border-radius:999px;font-style:normal;font-size:11px;padding:1px 6px;min-width:18px}
+  #toBottom i:empty{display:none}
+  #fwdDlg{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center}
+  #fwdDlg.hidden{display:none}
+  #fwdDlg .box{background:var(--card);border-radius:14px;width:min(420px,92vw);max-height:70vh;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,.3);animation:rise .25s var(--ease)}
+  #fwdDlg .hd{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line)}
+  #fwdList{overflow:auto;padding:6px}
+  #fwdList .fi2{display:flex;align-items:center;gap:10px;padding:8px;border-radius:10px;cursor:pointer}
+  #fwdList .fi2:hover{background:rgba(1,117,70,.08)}
+  .chstat{color:var(--brand)}
 </style>
 </head>
 <body>
@@ -363,6 +397,7 @@
           <button id="claimBtn">Take</button>
           <button id="finishBtn" class="green">✓ Done</button>
           <button id="skipBtn" class="ghost">Skip</button>
+          <button class="ghost more" id="searchBtn" title="Search in chat (Ctrl+F)">🔍</button>
           <div class="menuwrap">
             <button class="ghost more" id="moreBtn" title="More">⋯</button>
             <div class="menu right" id="moreMenu">
@@ -372,7 +407,10 @@
             </div>
           </div>
         </div>
+        <div id="searchBar" class="hidden"><input id="searchIn" placeholder="Search in this chat"><span id="searchCnt" class="small mute"></span><button class="sbtn" id="searchUp" title="Older">▲</button><button class="sbtn" id="searchDown" title="Newer">▼</button><button class="sbtn" id="searchClose" title="Close (Esc)">✕</button></div>
+        <div id="pinBar" class="hidden"><div class="pl"><b>📌 Pinned message</b><div id="pinText"></div></div><button class="sbtn ghost small" id="pinClose" title="Unpin">✕</button></div>
         <div id="msgs"></div>
+        <button id="toBottom" title="Jump to latest">↓<i id="newCnt"></i></button>
         <div class="bottom">
           <div id="replyBar" class="hidden"><span id="replyBarText"></span><a href="#" id="replyCancel">✕</a></div>
           <div id="pending" class="hidden"></div>
@@ -390,6 +428,17 @@
       </div>
     </div>
   </div>
+  <div class="menu" id="ctxMenu">
+    <div class="reacts" id="ctxReacts"></div>
+    <button class="mitem" data-act="reply">↩ Reply</button>
+    <button class="mitem" data-act="copy">📋 Copy text</button>
+    <button class="mitem" data-act="edit">✏️ Edit</button>
+    <button class="mitem" data-act="pin">📌 Pin</button>
+    <button class="mitem" data-act="fwd">↪ Forward</button>
+    <button class="mitem" data-act="save">⬇ Save file</button>
+    <button class="mitem danger" data-act="del">🗑 Delete</button>
+  </div>
+  <div id="fwdDlg" class="hidden"><div class="box"><div class="hd"><b style="flex:1">Forward to…</b><button class="ghost small" id="fwdClose">✕</button></div><div style="padding:8px 14px"><input id="fwdSearch" placeholder="Search chat" style="width:100%"></div><div id="fwdList"></div></div></div>
   <div id="viewer" class="hidden">
     <div class="vbar"><span id="viewerCap"></span><span id="vCount" class="mute"></span><span class="sp"></span>
       <button class="vbtn" id="viewerOpen" title="Open in new tab">↗</button>
@@ -466,7 +515,7 @@
   </div></div>
 </div>
 
-<script src="config.js?v=16"></script>
-<script src="app.js?v=16"></script>
+<script src="config.js?v=17"></script>
+<script src="app.js?v=17"></script>
 </body>
 </html>

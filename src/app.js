@@ -1592,7 +1592,17 @@ document.addEventListener('keydown', (e) => {
   else if (editing) { editing = null; $('replyText').value = ''; renderReplyBar(); }
   else if (replyTo) { replyTo = null; renderReplyBar(); markReply(); }
   else if (!$('searchBar').classList.contains('hidden')) closeSearch();
+  else if (!document.querySelector('.menu.open')) closeChat();
 });
+function closeChat() {   // просто закрыть окно чата (запрос не меняется)
+  if (!openItem) return;
+  drafts[openItem.k] = $('replyText').value;
+  exitPick(); closeSearch(true); closeCtx();
+  openItem = null; current = null; chatMsgs = []; replyTo = null; editing = null;
+  $('chatPane').classList.add('hidden'); $('chatEmpty').classList.remove('hidden');
+  renderQueue(); renderGroups(); renderAllChats(); renderMine();
+}
+$('closeChat').onclick = closeChat;
 // живые обновления открытого чата: правки, удаления, реакции, «прочитано», закреп, «печатает…»
 const peerKey = (p) => { try { return String(utils.getPeerId(p)); } catch (e) { return ''; } };
 const touched = new Set(); let touchTimer = null;

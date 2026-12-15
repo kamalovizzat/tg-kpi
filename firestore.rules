@@ -36,7 +36,7 @@ service cloud.firestore {
     // Пропуски: кто какое сообщение группы пропустил (видно в отчёте)
     match /skips/{id} {
       allow read: if isStaff();
-      allow create: if isStaff() && request.resource.data.uid == request.auth.uid;
+      allow create, update: if isStaff() && request.resource.data.uid == request.auth.uid;
     }
     // Отметки групп: «рабочая» ставит любой сотрудник, «скрыта» только руководитель
     match /groupFlags/{id} {

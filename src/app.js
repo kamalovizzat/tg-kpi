@@ -895,8 +895,10 @@ async function finishTask(k, closed) {
 
 $('skipBtn').onclick = async () => {
   const it = openItem, q = it && queue[it.k]; if (!q) return;
+  const ref = doc(db, 'skips', it.k + '_' + q.lastId);
   try {
-    await setDoc(doc(db, 'skips', it.k + '_' + q.lastId), { uid: me.uid, name: me.name, acc: it.acc, accName: accName(it.acc), chatId: it.chatId, chat: it.title, firstId: q.firstId, lastId: q.lastId, count: q.count, requestAt: q.firstAt * 1000, at: Date.now(), shiftDay: shiftOf(Date.now()).day });
+    if (!(await getDoc(ref).catch(() => null))?.exists())   // already skipped (other tab/PC) -> no second write
+    await setDoc(ref, { uid: me.uid, name: me.name, acc: it.acc, accName: accName(it.acc), chatId: it.chatId, chat: it.title, firstId: q.firstId, lastId: q.lastId, count: q.count, requestAt: q.firstAt * 1000, at: Date.now(), shiftDay: shiftOf(Date.now()).day });
     skips[it.k] = { lastId: q.lastId, at: Date.now() };
     renderQueue(); renderChatHead();
   } catch (e) { alert(friendly(e)); }

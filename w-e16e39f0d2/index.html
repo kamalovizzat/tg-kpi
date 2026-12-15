@@ -231,6 +231,13 @@
   .varrow:hover:not(:disabled){background:rgba(255,255,255,.22);box-shadow:none}
   #vPrev{left:12px} #vNext{right:12px}
   #viewerInfo{bottom:10px}
+  .accbar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+  .accbar button{background:var(--bg);color:var(--ink);border:1px solid var(--line);padding:3px 10px;font-size:12px;border-radius:999px;display:inline-flex;align-items:center;gap:5px}
+  .accbar button i{width:8px;height:8px;border-radius:50%;background:var(--c)}
+  .accbar button.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+  .accbar button:hover:not(:disabled){box-shadow:none}
+  .acc{display:inline-block;font-size:11px;font-weight:600;color:var(--c);border:1px solid var(--c);border-radius:999px;padding:0 7px;vertical-align:middle;white-space:nowrap}
+  #chatTitle .acc{margin-left:6px}
 </style>
 </head>
 <body>
@@ -268,7 +275,7 @@
     <span class="sp"></span>
     <span id="tgState" class="pill"></span>
     <span id="shiftNow" class="pill"></span>
-    <span id="meName"></span><span id="verLbl" class="small mute"></span>
+    <span id="meName"></span><span id="mePart" class="pill"></span><span id="verLbl" class="small mute"></span>
     <button class="ghost" id="chPw">Сменить пароль</button>
     <button class="ghost" id="logoutBtn">Выйти</button>
   </header>
@@ -277,6 +284,7 @@
   <div id="tab_queue">
     <div class="ql">
       <div class="qh">
+        <div id="accBar" class="accbar hidden"></div>
         <div class="seg"><button data-mode="queue" class="on">Новые <span id="newCount" class="badge"></span></button><button data-mode="mine">Мои <span id="mineCount" class="badge gray"></span></button><button data-mode="groups">Группы <span id="groupCount" class="badge gray"></span></button><button data-mode="all">Все</button></div>
         <div id="queueBox"><div class="row small mute" style="justify-content:space-between;margin-top:8px"><span>Не взятые запросы, сверху самые долгие</span><a href="#" id="rescan">обновить</a></div></div>
         <div id="mineBox" class="hidden"><div id="mineSum" class="small" style="margin-top:8px"></div></div>
@@ -374,6 +382,13 @@
     </div>
     <div class="card">
       <h2 style="margin-top:0">Сотрудники</h2>
+      <div class="row" style="margin-bottom:12px">
+        <label class="mute small" style="display:flex;flex-direction:column">Разделить чаты на части<select id="splitParts"><option value="1">не делить</option><option value="2">2 части</option><option value="3">3 части</option><option value="4">4 части</option><option value="5">5 частей</option><option value="6">6 частей</option></select></label>
+        <label class="mute small" style="display:flex;flex-direction:column">Чужой запрос показывать через, мин<input id="splitOver" type="number" min="1" style="width:90px"></label>
+        <button id="splitSave">Сохранить</button>
+      </div>
+      <div class="small mute" style="margin:-4px 0 10px">Чаты всех аккаунтов делятся на части случайно и навсегда (один водитель всегда в одной части). Сотрудник видит в «Новых» только свою часть. Если запрос из чужой части ждёт дольше указанного времени, его видят все, чтобы ничего не потерялось.</div>
+      <div id="splitMsg" class="note"></div>
       <div id="empList"></div>
       <h3>Добавить сотрудника</h3>
       <div class="row">
@@ -388,7 +403,7 @@
   </div></div>
 </div>
 
-<script src="config.js?v=12"></script>
-<script src="app.js?v=12"></script>
+<script src="config.js?v=13"></script>
+<script src="app.js?v=13"></script>
 </body>
 </html>

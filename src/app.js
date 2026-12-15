@@ -17,7 +17,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
 const DOMAIN = '@tg-kpi.app';
-const VERSION = '2026-12-14.12';
+const VERSION = '2026-12-15.13';
 const loginToEmail = (l) => l.trim().toLowerCase().replace(/\s+/g, '') + DOMAIN;
 const nowSec = () => Math.floor(Date.now() / 1000);
 const pad = (n) => (n < 10 ? '0' : '') + n;
@@ -136,12 +136,20 @@ $('logoutBtn').onclick = () => signOut(auth).then(() => location.reload());
 function startApp() {
   show('scrApp');
   $('meName').textContent = me.name + (me.role === 'admin' ? ' (руководитель)' : '');
+  $('mePart').textContent = partLabel(me.part);
   $('verLbl').textContent = 'v' + VERSION.split('.').pop();
   $('adminTab').classList.toggle('hidden', me.role !== 'admin');
   tick();
   if (me.role === 'admin') unsub.push(onSnapshot(collection(db, 'employees'), (s) => {   // список сотрудников нужен только руководителю
     countReads(s); employees = {}; s.forEach((d) => { employees[d.id] = d.data(); });
     renderEmployees();
+  }, () => {}));
+  unsub.push(onSnapshot(doc(db, 'config', 'split'), (s) => {
+    countReads(s); split = Object.assign({ parts: 1, overflowMin: 10 }, s.exists() ? s.data() : {});
+    renderQueue(); if (me.role === 'admin') renderEmployees();
+  }, () => {}));
+  if (me.role !== 'admin') unsub.push(onSnapshot(doc(db, 'employees', me.uid), (s) => {   // руководитель может поменять часть
+    countReads(s); if (s.exists()) { me = { ...me, ...s.data(), uid: me.uid }; renderQueue(); $('mePart').textContent = partLabel(me.part); }
   }, () => {}));
   unsub.push(onSnapshot(doc(db, 'config', 'telegram'), (s) => {
     tgApi = s.exists() ? s.data() : null;
@@ -205,6 +213,7 @@ function makeClient(session) {
 function withTimeout(p) { return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('NO_CONNECT')), 25000))]); }
 
 function renderTg() {
+  renderAccBar();
   $('tgConf').classList.toggle('hidden', !!tgApi || me.role !== 'admin');
   $('tgNoConf').classList.toggle('hidden', !!tgApi || me.role === 'admin');
   $('tgMain').classList.toggle('hidden', !tgApi);
@@ -404,6 +413,8 @@ let claims = {};    // key -> {uid, name, at}
 let current = null; // ключ открытого чата
 
 const key = (acc, chat) => acc + '_' + chat;
+// группы, где пишут без отметки: всё входящее считается запросом
+const isEldGroup = (e) => /eld/i.test((e && e.title) || '');
 const isTrivial = (m) => !!m.sticker || (!m.media && TRIVIAL.test(m.message || ''));
 const titleOf = (e) => (e && (e.title || [e.firstName, e.lastName].filter(Boolean).join(' ') || e.username)) || 'Без имени';
 
@@ -434,7 +445,7 @@ async function poll(accId) {
         else if (groupsLoaded) groups[k] = { k, acc: accId, chatId: String(d.id), entity: e, kind: 'group', title: titleOf(e), date: m.date, preview: groupPreview(m), unread: d.unreadCount || 0, ment: d.unreadMentionsCount || 0 };
         renderGroups();
         if (m.out) resolve(k);
-        else if (m.mentioned) upsert(accId, String(d.id), e, 'group', m, m, 1);
+        else if (m.mentioned || (isEldGroup(e) && !isTrivial(m))) upsert(accId, String(d.id), e, 'group', m, m, 1);
       }
       if (current === k) loadChat();
     }
@@ -463,7 +474,14 @@ async function scan(accId) {
         first = m; cnt++; if (!last) last = m;
       }
       if (first && first.date >= since) upsert(accId, String(dlg.id), e, 'private', first, last, cnt);
-    } else if (dlg.isGroup) groups.push(dlg);
+    } else if (dlg.isGroup) {
+      if (isEldGroup(e) && dlg.message && !dlg.message.out) {
+        const msgs = await L.c.getMessages(e, { limit: 30 });
+        let first = null, cnt = 0, last = null;
+        for (const m of msgs) { if (m.out) break; if (m.className !== 'Message' || isTrivial(m)) continue; first = m; cnt++; if (!last) last = m; }
+        if (first && first.date >= since) upsert(accId, String(dlg.id), e, 'group', first, last, cnt);
+      } else groups.push(dlg);
+    }
   }
   renderQueue();
   // упоминания в группах
@@ -515,7 +533,10 @@ async function onNewMessage(accId, ev) {
   } else if (ev.isGroup) {
     touchGroup(accId, chatId, groups[k] ? null : await m.getChat(), m);
     if (m.out) { if (queue[k]) resolve(k); }
-    else if (m.mentioned) { upsert(accId, chatId, await m.getChat(), 'group', m, m, 1); }
+    else {
+      const chat = groups[k] ? groups[k].entity : await m.getChat();
+      if (m.mentioned || (isEldGroup(chat) && !isTrivial(m))) upsert(accId, chatId, chat, 'group', m, m, 1);
+    }
   } else return;
   renderQueue();
   if (current === k) loadChat();
@@ -523,21 +544,52 @@ async function onNewMessage(accId, ev) {
 
 function resolve(k) { delete queue[k]; }
 
+/* аккаунты: цветная метка и фильтр */
+let accFilter = LS.get('work.accFilter', 'all');
+const ACC_COLORS = ['#017546', '#2563eb', '#c2410c', '#7c3aed', '#0e7490', '#be185d'];
+function accColor(id) { const ids = saved.map((a) => a.id); const i = ids.indexOf(id); return ACC_COLORS[(i < 0 ? 0 : i) % ACC_COLORS.length]; }
+function accName(id) { const a = saved.find((x) => x.id === id); return (live[id] && live[id].name) || (a && a.name) || ''; }
+const accTag = (id) => saved.length ? `<span class="acc" style="--c:${accColor(id)}">${esc(accName(id))}</span>` : '';
+const accOk = (id) => accFilter === 'all' || accFilter === id;
+function renderAccBar() {
+  const bar = $('accBar'); if (!bar) return;
+  bar.classList.toggle('hidden', saved.length < 2);
+  if (accFilter !== 'all' && !saved.some((a) => a.id === accFilter)) accFilter = 'all';
+  bar.innerHTML = '<button data-acc="all" class="' + (accFilter === 'all' ? 'on' : '') + '">Все аккаунты</button>' +
+    saved.map((a) => `<button data-acc="${esc(a.id)}" class="${accFilter === a.id ? 'on' : ''}" style="--c:${accColor(a.id)}"><i></i>${esc(a.name)}</button>`).join('');
+  bar.querySelectorAll('[data-acc]').forEach((b) => { b.onclick = () => { accFilter = b.dataset.acc; LS.set('work.accFilter', accFilter); renderAccBar(); renderQueue(); renderGroups(); renderAllChats(); }; });
+}
+
+/* деление чатов на части между сотрудниками */
+let split = { parts: 1, overflowMin: 10 };
+function partOf(chatId) {
+  let h = 2166136261; const s = String(chatId).replace('-', '');
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return (h % split.parts) + 1;
+}
+// показывать ли запрос этому сотруднику: своя часть, или чужая, но ждёт слишком долго
+function inMyPart(i, now) {
+  if (!split.parts || split.parts < 2 || !me.part) return true;
+  if (partOf(i.chatId) === me.part) return true;
+  return now - i.firstAt >= (split.overflowMin || 10) * 60;
+}
+
 function renderQueue() {
   if (!me) return;
   const now = nowSec();
   let items = Object.values(queue).sort((a, b) => a.firstAt - b.firstAt);
-  items = items.filter((i) => !claims[i.k]);
+  items = items.filter((i) => !claims[i.k] && accOk(i.acc) && inMyPart(i, now));
   $('qCount').textContent = items.length;
   $('newCount').textContent = items.length || '';
   renderMine();
   $('queueList').innerHTML = items.length ? items.map((i) => {
     const w = now - i.firstAt, cl = claims[i.k];
     const lvl = w >= RED ? 'red' : w >= YELLOW ? 'yel' : '';
-    const acc = saved.length > 1 && live[i.acc] ? '<span class="mute small"> · ' + esc(live[i.acc].name) + '</span>' : '';
+    const foreign = split.parts > 1 && me.part && partOf(i.chatId) !== me.part ? '<span class="tag closed">часть ' + partOf(i.chatId) + ', ждёт долго</span> ' : '';
     return `<div class="qi ${lvl} ${current === i.k ? 'sel' : ''}" data-k="${esc(i.k)}" data-lvl="${i.firstAt}">
-      <div class="qt">${avatar(i.title, i.chatId)}<b>${i.kind === 'group' ? '👥 ' : ''}${esc(i.title)}</b>${acc}<span class="wait" data-since="${i.firstAt}">${clock(w)}</span></div>
+      <div class="qt">${avatar(i.title, i.chatId)}<b>${i.kind === 'group' ? '👥 ' : ''}${esc(i.title)}</b><span class="wait" data-since="${i.firstAt}">${clock(w)}</span></div>
       <div class="qp">${i.count > 1 ? '<span class="cnt">' + i.count + '</span>' : ''}${esc(i.preview)}</div>
+      <div class="qc">${accTag(i.acc)} ${foreign}</div>
     </div>`;
   }).join('') : '<div class="empty">' + (saved.length ? 'Новых запросов нет 🎉' : 'Подключите Telegram на вкладке «Telegram».') + '</div>';
   $('queueList').querySelectorAll('.qi').forEach((el) => { el.onclick = () => openChat(el.dataset.k); });
@@ -596,7 +648,7 @@ function renderMine() {
     else st = '<span class="tag done">✓ закончил ' + hm(Math.floor((t.finishAt || Date.now()) / 1000)) + (t.handleSec != null ? ' · работа ' + dur(t.handleSec) : '') + (t.responseSec != null ? ' · ответ за ' + dur(t.responseSec) : '') + '</span>';
     return `<div class="qi ${current === i.k ? 'sel' : ''} ${i.state}" data-k="${esc(i.k)}" data-acc="${esc(i.acc)}" data-chat="${esc(i.chatId)}" data-title="${esc(i.title)}" data-kind="${esc(i.kind)}">
       <div class="qt">${avatar(i.title, i.chatId)}<b>${i.kind === 'group' ? '👥 ' : ''}${esc(i.title)}</b><span class="wait mute">${hm(i.at)}</span></div>
-      <div class="qc">${callTag}${st}</div></div>`;
+      <div class="qc">${saved.length > 1 ? accTag(i.acc) + ' ' : ''}${callTag}${st}</div></div>`;
   }).join('') : '<div class="empty">За эту смену вы ещё ничего не взяли.<br><span class="small">Возьмите запрос из «Новых», он появится здесь и останется до конца смены.</span></div>';
   $('mineList').querySelectorAll('.qi').forEach((el) => {
     el.onclick = () => openChat(el.dataset.k, { k: el.dataset.k, acc: el.dataset.acc, chatId: el.dataset.chat, title: el.dataset.title, kind: el.dataset.kind });
@@ -637,10 +689,10 @@ function renderGroups() {
   $('groupCount').textContent = total || '';
   if (mode !== 'groups') return;
   const q = $('groupSearch').value.trim().toLowerCase();
-  const list = Object.values(groups).filter((g) => !q || g.title.toLowerCase().includes(q)).sort((a, b) => b.date - a.date);
+  const list = Object.values(groups).filter((g) => accOk(g.acc) && (!q || g.title.toLowerCase().includes(q))).sort((a, b) => b.date - a.date);
   $('groupList').innerHTML = list.length ? list.map((g) => `<div class="qi ${current === g.k ? 'sel' : ''}" data-k="${esc(g.k)}">
       <div class="qt">${avatar(g.title, g.chatId)}<b>${esc(g.title)}</b><span class="wait mute">${g.date ? dayTime(g.date) : ''}</span></div>
-      <div class="qp">${g.ment ? '<span class="cnt at">@</span>' : ''}${g.unread ? '<span class="cnt gray">' + g.unread + '</span>' : ''}${esc(g.preview || '')}</div></div>`).join('') : '<div class="empty">Групп не найдено</div>';
+      <div class="qp">${g.ment ? '<span class="cnt at">@</span>' : ''}${g.unread ? '<span class="cnt gray">' + g.unread + '</span>' : ''}${esc(g.preview || '')}</div>${saved.length > 1 ? '<div class="qc">' + accTag(g.acc) + '</div>' : ''}</div>`).join('') : '<div class="empty">Групп не найдено</div>';
   $('groupList').querySelectorAll('.qi').forEach((el) => { el.onclick = () => openChat(el.dataset.k, groups[el.dataset.k]); });
 }
 
@@ -682,8 +734,9 @@ async function loadAllChats() {
   renderAllChats();
 }
 function renderAllChats() {
+  if (!$('allList')) return;
   const q = $('chatSearch').value.trim().toLowerCase();
-  const list = allChats.filter((c) => !q || c.title.toLowerCase().includes(q)).slice(0, 200);
+  const list = allChats.filter((c) => accOk(c.acc) && (!q || c.title.toLowerCase().includes(q))).slice(0, 200);
   $('allList').innerHTML = list.length ? list.map((c) => `<div class="qi ${current === c.k ? 'sel' : ''}" data-k="${esc(c.k)}">
       <div class="qt">${avatar(c.title, c.chatId)}<b>${c.kind === 'group' ? '👥 ' : ''}${esc(c.title)}</b><span class="wait mute">${c.date ? dayTime(c.date) : ''}</span></div>
       <div class="qp">${c.unread ? '<span class="cnt">' + c.unread + '</span>' : ''}${esc(c.preview)}</div></div>`).join('') : '<div class="empty">Ничего не найдено</div>';
@@ -744,7 +797,7 @@ function renderChatHead() {
   if (!openItem) return;
   const k = openItem.k, cl = claims[k], q = queue[k], mine = cl && cl.uid === me.uid;
   $('chatAva').innerHTML = avatar(openItem.title, openItem.chatId);
-  $('chatTitle').textContent = (openItem.kind === 'group' ? '👥 ' : '') + openItem.title;
+  $('chatTitle').innerHTML = esc((openItem.kind === 'group' ? '👥 ' : '') + openItem.title) + ' ' + accTag(openItem.acc);
   let sub = openItem.kind === 'group' ? 'группа' : '';
   const ca = Math.floor((cl ? cl.at : 0) / 1000);
   if (mine) sub = 'В работе <b data-since="' + ca + '">' + clock(nowSec() - ca) + '</b> · взяли в ' + hm(ca);
@@ -1164,17 +1217,33 @@ $('replyText').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.pr
 
 
 /* ---------------- руководитель: сотрудники и отчёт ---------------- */
+function partLabel(p) { return split.parts > 1 ? (p ? 'Часть ' + p : 'Все чаты') : ''; }
+function partSelect(uid, cur) {
+  if (!(split.parts > 1)) return '<span class="mute">—</span>';
+  let o = '<option value="0"' + (!cur ? ' selected' : '') + '>все чаты</option>';
+  for (let i = 1; i <= split.parts; i++) o += '<option value="' + i + '"' + (cur === i ? ' selected' : '') + '>часть ' + i + '</option>';
+  return '<select data-part="' + uid + '">' + o + '</select>';
+}
 function renderEmployees() {
+  $('splitParts').value = String(split.parts || 1); $('splitOver').value = String(split.overflowMin || 10);
   const list = Object.entries(employees).sort((a, b) => (a[1].name || '').localeCompare(b[1].name || ''));
-  $('empList').innerHTML = '<table><tr><th>Имя</th><th>Логин</th><th>Роль</th><th>Статус</th><th></th></tr>' + list.map(([uid, e]) =>
-    `<tr><td>${esc(e.name)}</td><td>${esc(e.login)}</td><td>${e.role === 'admin' ? 'руководитель' : 'сотрудник'}</td>
+  $('empList').innerHTML = '<table><tr><th>Имя</th><th>Логин</th><th>Роль</th><th>Чаты</th><th>Статус</th><th></th></tr>' + list.map(([uid, e]) =>
+    `<tr><td>${esc(e.name)}</td><td>${esc(e.login)}</td><td>${e.role === 'admin' ? 'руководитель' : 'сотрудник'}</td><td>${partSelect(uid, e.part || 0)}</td>
      <td>${e.active === false ? '<span class="warn">отключён</span>' : '<span class="ok">активен</span>'}</td>
      <td>${uid === me.uid ? '' : `<a href="#" data-u="${uid}">${e.active === false ? 'включить' : 'отключить'}</a>`}</td></tr>`).join('') + '</table>';
+  $('empList').querySelectorAll('select[data-part]').forEach((sel) => {
+    sel.onchange = async () => { try { await updateDoc(doc(db, 'employees', sel.dataset.part), { part: +sel.value }); if (sel.dataset.part === me.uid) { me.part = +sel.value; renderQueue(); } } catch (x) { alert(friendly(x)); } };
+  });
   $('empList').querySelectorAll('a[data-u]').forEach((a) => {
     a.onclick = async (ev) => { ev.preventDefault(); const e = employees[a.dataset.u]; try { await updateDoc(doc(db, 'employees', a.dataset.u), { active: e.active === false }); } catch (x) { alert(friendly(x)); } };
   });
 }
 
+$('splitSave').onclick = async () => {
+  const parts = Math.max(1, Math.min(6, +$('splitParts').value || 1)), overflowMin = Math.max(1, +$('splitOver').value || 10);
+  try { await setDoc(doc(db, 'config', 'split'), { parts, overflowMin }); note('splitMsg', parts > 1 ? 'Сохранено. Теперь выберите каждому сотруднику его часть в таблице ниже.' : 'Деление выключено, все видят все чаты.'); }
+  catch (e) { note('splitMsg', friendly(e), true); }
+};
 $('addEmp').onclick = async () => {
   const name = $('eName').value.trim(), l = $('eLogin').value.trim(), p = $('ePw').value;
   if (!name || !l || p.length < 6) return note('empMsg', 'Нужны имя, логин и пароль (минимум 6 символов).', true);
@@ -1248,5 +1317,5 @@ function renderReport(rows, callRows) {
 
 /* тестовый доступ только при локальной проверке */
 if (location.hostname === '127.0.0.1' && /[?&]test/.test(location.search)) {
-  window.__t = { queue, live, ring: (id, r) => { ringing[id] = r; renderCalls(); }, claims: () => claims, setDone: (d) => { myTasks = d; myShiftKey = 'x'; renderMine(); }, setMe: (m) => { me = m; show('scrApp'); tab('queue'); }, openChat, renderQueue, saved: (a) => { saved = a; } };
+  window.__t = { setSplit: (p, mp) => { split = { parts: p, overflowMin: 10 }; me.part = mp; renderQueue(); }, accBar: renderAccBar, queue, live, ring: (id, r) => { ringing[id] = r; renderCalls(); }, claims: () => claims, setDone: (d) => { myTasks = d; myShiftKey = 'x'; renderMine(); }, setMe: (m) => { me = m; show('scrApp'); tab('queue'); }, openChat, renderQueue, saved: (a) => { saved = a; } };
 }

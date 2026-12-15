@@ -791,7 +791,47 @@ function renderAllChats() {
 const COLORS = ['#e17076', '#7bc862', '#e5a64e', '#65aadd', '#a695e7', '#ee7aae', '#6ec9cb', '#faa774'];
 const colorOf = (id) => COLORS[Math.abs(parseInt(String(id).slice(-6), 10) || 0) % COLORS.length];
 const initials = (t) => (t || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
-const avatar = (title, id) => `<span class="ava" style="background:${colorOf(id)}">${esc(initials(title))}</span>`;
+const avatar = (title, id) => { const u = avaUrl.get(String(id)); return `<span class="ava${u ? ' img' : ''}" data-ava="${esc(String(id))}" style="background-color:${colorOf(id)}${u ? ';background-image:url(' + u + ')' : ''}">${esc(initials(title))}</span>`; };
+/* фото профилей: маленькие (160px), по 2 за раз, хранятся в кеше браузера */
+const avaUrl = new Map();   // chatId -> blob url | ''
+const avaBusy = new Set(); const avaQ = []; let avaActive = 0;
+function avaPump() { while (avaActive < 2 && avaQ.length) { const j = avaQ.shift(); avaActive++; j().finally(() => { avaActive--; avaPump(); }); } }
+function entFor(id) {
+  const srcs = [openItem ? [openItem] : [], Object.values(queue), Object.values(groups), allChats];
+  for (const s of srcs) for (const x of s) if (x && x.chatId === id && x.entity && x.entity.id != null && live[x.acc]) return x;
+  return null;
+}
+function paintAva(id, u) { document.querySelectorAll('.ava[data-ava="' + id + '"]').forEach((el) => { el.style.backgroundImage = 'url(' + u + ')'; el.classList.add('img'); }); }
+const avaKey = (id, pid) => new URL('./__ava/' + encodeURIComponent(id) + '_' + pid, location.href).href;
+function hydrateAvas() {
+  for (const el of document.querySelectorAll('.ava[data-ava]:not(.img)')) {
+    const id = el.dataset.ava;
+    if (avaUrl.has(id)) { const u = avaUrl.get(id); if (u) paintAva(id, u); continue; }
+    if (avaBusy.has(id)) continue;
+    const x = entFor(id); if (!x) continue;
+    const ph = x.entity.photo;
+    if (!ph || /Empty/.test(ph.className || '') || ph.photoId == null) { avaUrl.set(id, ''); continue; }
+    const key = avaKey(id, String(ph.photoId));
+    avaBusy.add(id);
+    avaQ.push(async () => {
+      try {
+        let cache = null; try { cache = await caches.open('logix-ava'); } catch (e) {}
+        let blob = null;
+        if (cache) { const r = await cache.match(key); if (r) blob = await r.blob(); }
+        if (!blob) {
+          const buf = await live[x.acc].c.downloadProfilePhoto(x.entity, { isBig: false });
+          if (buf && buf.length) { blob = new Blob([buf], { type: 'image/jpeg' }); if (cache) cache.put(key, new Response(blob)).catch(() => {}); }
+        }
+        const u = blob ? URL.createObjectURL(blob) : '';
+        avaUrl.set(id, u); if (u) paintAva(id, u);
+      } catch (e) { avaUrl.set(id, ''); }
+      avaBusy.delete(id);
+    });
+    avaPump();
+  }
+}
+let avaRaf = 0;
+new MutationObserver(() => { if (!avaRaf) avaRaf = requestAnimationFrame(() => { avaRaf = 0; hydrateAvas(); }); }).observe(document.body, { childList: true, subtree: true });
 const dayKey = (sec) => new Date(sec * 1000).toDateString();
 function dayLabel(sec) {
   const d = new Date(sec * 1000), t = new Date();

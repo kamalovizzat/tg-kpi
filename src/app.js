@@ -8,7 +8,7 @@ import Recorder from 'opus-recorder';
 import bigInt from 'big-integer';
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut, updatePassword } from 'firebase/auth';
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, onSnapshot, query, where, getDocs } from 'firebase/firestore';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, onSnapshot, query, where, getDocs, increment } from 'firebase/firestore';
 
 /* ---------------- утилиты ---------------- */
 const $ = (id) => document.getElementById(id);
@@ -18,7 +18,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
 const DOMAIN = '@tg-kpi.app';
-const VERSION = '2026-12-15.21';
+const VERSION = '2026-12-15.22';
 const loginToEmail = (l) => l.trim().toLowerCase().replace(/\s+/g, '') + DOMAIN;
 const nowSec = () => Math.floor(Date.now() / 1000);
 const pad = (n) => (n < 10 ? '0' : '') + n;
@@ -183,6 +183,8 @@ function startApp() {
     s.forEach((d) => { const x = d.data(); const k = key(x.acc, x.chatId); if (!skips[k] || skips[k].lastId < x.lastId) skips[k] = x; });
     renderQueue();
   }, () => {}));
+  unsub.push(onSnapshot(doc(db, 'config', 'templates'), (s) => { countReads(s); templates = (s.exists() && s.data().items) || []; renderTplAdmin(); }, () => {}));
+  if (me.role === 'admin') unsub.push(onSnapshot(doc(db, 'config', 'kpi'), (s) => { kpiCfg = Object.assign({ fixed: 70, strictBonus: 50 }, s.exists() ? s.data() : {}); $('kpiFixed').value = kpiCfg.fixed; $('kpiStrict').value = kpiCfg.strictBonus; }, () => {}));
   unsub.push(onSnapshot(doc(db, 'config', 'split'), (s) => {
     countReads(s); split = Object.assign({ parts: 1, overflowMin: 10 }, s.exists() ? s.data() : {});
     renderQueue(); if (me.role === 'admin') renderEmployees();
@@ -244,7 +246,8 @@ setInterval(() => { if (me) { tick(); renderQueue(); } }, 15000);
 document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => tab(b.dataset.tab); });
 function tab(t) {
   document.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
-  ['queue', 'tg', 'admin'].forEach((x) => $('tab_' + x).classList.toggle('hidden', x !== t));
+  ['queue', 'tg', 'admin', 'stats'].forEach((x) => $('tab_' + x).classList.toggle('hidden', x !== t));
+  if (t === 'stats') openStats();
   if (t === 'queue') requestAnimationFrame(moveInk);
 }
 
@@ -468,7 +471,10 @@ const key = (acc, chat) => acc + '_' + chat;
 // Группы: любое входящее сообщение идёт в «Новые», если руководитель не скрыл группу.
 let groupFlags = {};   // key -> {working, hidden}
 let skips = {};        // key -> {lastId, at, name}
-const groupIsRequest = (k) => !(groupFlags[k] && groupFlags[k].hidden);
+const groupIsRequest = (k) => !(groupFlags[k] && (groupFlags[k].hidden || groupFlags[k].internal));
+const isInternal = (k) => !!(groupFlags[k] && groupFlags[k].internal);
+const isStrict = (k) => !!(groupFlags[k] && groupFlags[k].strict);
+const hasStrictAccess = () => me && (me.role === 'admin' || me.strict === true);
 const isTrivial = (m) => !!m.sticker || (!m.media && TRIVIAL.test(m.message || ''));
 const titleOf = (e) => (e && (e.title || [e.firstName, e.lastName].filter(Boolean).join(' ') || e.username)) || 'No name';
 
@@ -592,6 +598,7 @@ async function scan(accId) {
 
 function upsert(acc, chatId, entity, kind, first, last, cnt) {
   const k = key(acc, chatId);
+  if (isInternal(k)) return;   // внутренние чаты команды никогда не считаются
   const it = queue[k];
   if (it) { it.count += cnt; it.lastAt = last.date; it.lastId = last.id; it.preview = preview(last); }
   else queue[k] = { k, acc, chatId, entity, kind, title: titleOf(entity), firstAt: first.date, firstId: first.id, lastAt: last.date, lastId: last.id, count: cnt, preview: preview(last) };
@@ -683,7 +690,8 @@ function renderQueue() {
   if (!me) return;
   const now = nowSec();
   let items = Object.values(queue).sort((a, b) => a.firstAt - b.firstAt);
-  items = items.filter((i) => !claims[i.k] && accOk(i.acc) && inMyPart(i, now) && !isSkipped(i));
+  items = items.filter((i) => !claims[i.k] && accOk(i.acc) && inMyPart(i, now) && !isSkipped(i) && !isInternal(i.k) && (!isStrict(i.k) || hasStrictAccess()));
+  checkAlerts(items, now);
   $('qCount').textContent = items.length;
   $('newCount').textContent = items.length || '';
   renderMine();
@@ -693,7 +701,7 @@ function renderQueue() {
     const lvl = w >= RED ? 'red' : w >= YELLOW ? 'yel' : '';
     const foreign = split.parts > 1 && me.part && partOf(i.chatId) !== me.part ? '<span class="tag closed">part ' + partOf(i.chatId) + ', waiting long</span> ' : '';
     return rowHtml({ k: i.k, title: i.title, chatId: i.chatId, kind: i.kind, acc: i.acc, cls: lvl, attrs: 'data-lvl="' + i.firstAt + '"',
-      right: `<span class="wait" data-since="${i.firstAt}">${clock(w)}</span>`, preview: esc(i.preview), badges: i.count > 1 ? '<span class="cnt">' + i.count + '</span>' : '', sub: foreign });
+      right: `<span class="wait" data-since="${i.firstAt}">${clock(w)}</span>`, preview: esc(i.preview), badges: i.count > 1 ? '<span class="cnt">' + i.count + '</span>' : '', sub: (isStrict(i.k) ? '<span class="tag star">⭐ difficult client</span>' : '') + foreign });
   }).join('') : '<div class="empty">' + (saved.length ? 'No new requests 🎉' : 'Connect Telegram on the “Telegram” tab.') + '</div>';
   $('queueList').querySelectorAll('.qi').forEach((el) => { el.onclick = () => openChat(el.dataset.k); });
 }
@@ -798,7 +806,7 @@ function renderGroups() {
   $('groupList').innerHTML = list.length ? list.map((g) => rowHtml({ k: g.k, title: g.title, chatId: g.chatId, kind: 'group', acc: g.acc,
       right: `<span class="wait">${g.date ? dayTime(g.date) : ''}</span>`, preview: esc(g.preview || ''),
       badges: (g.ment ? '<span class="cnt at">@</span>' : '') + (g.unread ? '<span class="cnt gray">' + g.unread + '</span>' : ''),
-      sub: groupFlags[g.k] && groupFlags[g.k].hidden ? '<span class="tag closed">hidden from New</span>' : groupFlags[g.k] && groupFlags[g.k].working ? '<span class="tag done">work group</span>' : '' })).join('') : '<div class="empty">No groups found</div>';
+      sub: (isInternal(g.k) ? '<span class="tag int">🏠 internal, not counted</span>' : groupFlags[g.k] && groupFlags[g.k].hidden ? '<span class="tag closed">hidden from New</span>' : groupFlags[g.k] && groupFlags[g.k].working ? '<span class="tag done">work group</span>' : '') + (isStrict(g.k) ? '<span class="tag star">⭐ difficult client</span>' : '') })).join('') : '<div class="empty">No groups found</div>';
   $('groupList').querySelectorAll('.qi').forEach((el) => { el.onclick = () => openChat(el.dataset.k, groups[el.dataset.k]); });
 }
 
@@ -939,7 +947,7 @@ function openChat(k, fromList) {
   }
   replyTo = queue[k] && openItem.kind === 'group' ? openItem.lastId : null;
   chatMsgs = []; pending = []; editing = null; readOut = 0; pinned = null; windowed = false; newCnt = 0; typingUntil = 0;
-  closeSearch(true); renderPin(); updateToBottom();
+  closeSearch(true); renderPin(); updateToBottom(); watchNote(); $('tplPop').classList.add('hidden');
   $('chatPane').classList.remove('hidden'); $('chatEmpty').classList.add('hidden');
   $('replyText').value = drafts[k] || ''; renderPending(); renderReplyBar();
   $('msgs').innerHTML = '<div class="empty">Loading…</div>';
@@ -970,9 +978,15 @@ function renderChatHead() {
   $('skipBtn').classList.toggle('hidden', !q || !!cl || openItem.kind !== 'group');
   const gf = groupFlags[k] || {};
   $('hideBtn').classList.toggle('hidden', me.role !== 'admin' || openItem.kind !== 'group');
-  $('moreBtn').classList.toggle('hidden', ['releaseBtn', 'doneBtn', 'hideBtn'].every((x) => $(x).classList.contains('hidden')));
+  const adm = me.role === 'admin', intl = isInternal(k);
+  $('strictBtn').classList.toggle('hidden', !adm); $('internalBtn').classList.toggle('hidden', !adm);
+  $('strictBtn').textContent = isStrict(k) ? '⭐ Remove “difficult client”' : '⭐ Mark as difficult client';
+  $('internalBtn').textContent = intl ? '🏠 Not internal (count again)' : '🏠 Mark as internal chat (never counted)';
+  $('strictBar').classList.toggle('hidden', !isStrict(k));
+  if (intl) { ['claimBtn', 'skipBtn', 'doneBtn', 'finishBtn', 'releaseBtn'].forEach((x) => $(x).classList.add('hidden')); }
+  if (isStrict(k) && !hasStrictAccess() && !mine) $('claimBtn').classList.add('hidden');
   $('hideBtn').textContent = gf.hidden ? 'Return group to “New”' : 'Hide group from “New”';
-  $('grpFlag').innerHTML = openItem.kind === 'group' ? (gf.hidden ? '<span class="tag closed">hidden from “New”</span>' : gf.working ? '<span class="tag done">work group</span>' : '') : '';
+  $('grpFlag').innerHTML = gf.internal ? '<span class="tag int">🏠 internal</span>' : openItem.kind === 'group' ? (gf.hidden ? '<span class="tag closed">hidden from “New”</span>' : gf.working ? '<span class="tag done">work group</span>' : '') : '';
 }
 
 /* Задача = один запрос от «Взял в работу» до «Закончил». Хранится в replies/{id}. */
@@ -988,7 +1002,7 @@ async function claimTask(it, auto, extra) {
     chatId: it.chatId, chat: it.title, kind: it.kind, msgs: q ? q.count : 0,
     requestAt: reqAt, claimAt: at, autoClaim: !!auto, firstReplyAt: null, responseSec: null,
     finishAt: null, handleSec: null, closed: false, state: 'work',
-    shift: s.name, shiftDay: s.day, doneShift: shiftKeyNow(),
+    shift: s.name, shiftDay: s.day, doneShift: shiftKeyNow(), strict: isStrict(k),
     ...(extra || {}),
   });
   const c = { uid: me.uid, name: me.name, at, task: id, title: it.title, kind: it.kind };
@@ -1004,6 +1018,7 @@ async function finishTask(k, closed) {
   const upd = { finishAt: now, handleSec: Math.round((now - cl.at) / 1000), state: closed ? 'closed' : 'done', closed: !!closed };
   if (t && !t.firstReplyAt && !closed) upd.closed = true, upd.state = 'closed';
   if (cl.task) await updateDoc(doc(db, 'replies', cl.task), upd).catch(() => {});
+  if (cl.task) bumpDaily(upd.state === 'done' ? { handleSum: upd.handleSec, handleN: 1 } : { closed: 1 });
   await deleteDoc(doc(db, 'claims', k)).catch(() => {});
   delete queue[k];
 }
@@ -1682,7 +1697,9 @@ let emoTab = 'emoji';
 function renderEmoji() {
   document.querySelectorAll('[data-et]').forEach((b) => b.classList.toggle('on', b.dataset.et === emoTab));
   const g = $('emojiGrid'); g.classList.toggle('st', emoTab === 'stickers');
+  g.classList.remove('tp');
   if (emoTab === 'stickers') { renderStickers(); return; }
+  if (emoTab === 'tpl') { renderTplTab(); return; }
   const rec = LS.get('work.recentEmoji', []);
   let h = rec.length ? '<h6>Recent</h6>' + rec.map((e) => `<button class="e">${e}</button>`).join('') : '';
   for (const [cat, str] of Object.entries(EMO)) h += '<h6>' + cat + '</h6>' + graphemes(str).map((e) => `<button class="e">${e}</button>`).join('');
@@ -1746,8 +1763,293 @@ $('emojiGrid').addEventListener('click', async (e) => {
   } catch (x) { alert(friendly(x)); }
 });
 
+/* ================= v22: шаблоны, сигналы, заметки, пометки, статистика, KPI ================= */
+// дневные итоги: одна запись на сотрудника в день (дёшево читать для графиков)
+function bumpDaily(f) {
+  if (!me) return;
+  const day = shiftOf(Date.now()).day, inc = {};
+  for (const [k, v] of Object.entries(f)) if (v) inc[k] = increment(v);
+  if (!Object.keys(inc).length) return;
+  try { setDoc(doc(db, 'daily', day + '_' + me.uid), { uid: me.uid, name: me.name, day, ...inc }, { merge: true }).catch(() => {}); } catch (e) {}
+}
+// пометки чатов (руководитель)
+async function setFlag(field, val) {
+  const it = openItem; if (!it) return;
+  try { await setDoc(doc(db, 'groupFlags', it.k), { [field]: val, title: it.title, [field + 'By']: me.name, [field + 'At']: Date.now() }, { merge: true }); if (field === 'internal' && val) delete queue[it.k]; }
+  catch (e) { alert(friendly(e)); }
+}
+$('strictBtn').onclick = () => setFlag('strict', !isStrict(openItem && openItem.k));
+$('internalBtn').onclick = () => setFlag('internal', !isInternal(openItem && openItem.k));
+// заметки команды к водителю/чату (общие для всех аккаунтов: ключ = id чата)
+let tnote = null, noteUnsub = null;
+function watchNote() {
+  if (noteUnsub) { noteUnsub(); noteUnsub = null; }
+  tnote = null; renderNote(); $('noteEditor').classList.add('hidden');
+  const it = openItem; if (!it || !db) return;
+  noteUnsub = onSnapshot(doc(db, 'notes', String(it.chatId)), (s) => { countReads(s); if (openItem !== it) return; tnote = s.exists() ? s.data() : null; renderNote(); }, () => {});
+}
+function renderNote() {
+  const has = !!(tnote && tnote.text);
+  $('noteBar').classList.toggle('hidden', !has || !$('noteEditor').classList.contains('hidden'));
+  if (has) { $('noteText').textContent = tnote.text; $('noteBy').textContent = (tnote.by || '') + (tnote.at ? ' · ' + new Date(tnote.at).toLocaleString('en-US', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''); }
+  $('noteBtn').textContent = has ? '📝 Edit team tnote' : '📝 Add team tnote';
+}
+function editNote() { $('noteIn').value = (tnote && tnote.text) || ''; $('noteEditor').classList.remove('hidden'); $('noteBar').classList.add('hidden'); $('noteIn').focus(); }
+$('noteBtn').onclick = editNote; $('noteEdit').onclick = editNote;
+$('noteCancel').onclick = () => { $('noteEditor').classList.add('hidden'); renderNote(); };
+$('noteSave').onclick = async () => {
+  const it = openItem; if (!it) return; const text = $('noteIn').value.trim();
+  try { if (text) await setDoc(doc(db, 'notes', String(it.chatId)), { text, by: me.name, uid: me.uid, at: Date.now(), chat: it.title }); else await deleteDoc(doc(db, 'notes', String(it.chatId))); $('noteEditor').classList.add('hidden'); renderNote(); }
+  catch (e) { alert(friendly(e)); }
+};
+$('noteDel').onclick = () => { $('noteIn').value = ''; $('noteSave').onclick(); };
+// шаблоны ответов
+let templates = [], tplSel = 0;
+function tplMatches(q) { q = q.toLowerCase(); return templates.filter((t) => !q || t.name.toLowerCase().includes(q) || t.text.toLowerCase().includes(q)).slice(0, 30); }
+const tplRow = (t, i, on) => `<button class="ti${on ? ' on' : ''}" data-ti="${i}"><b>/${esc(t.name)}</b><span>${esc(t.text.length > 90 ? t.text.slice(0, 90) + '…' : t.text)}</span></button>`;
+function useTpl(t) { const ta = $('replyText'); ta.value = t.text; $('tplPop').classList.add('hidden'); $('emojiPanel').classList.remove('open'); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+function renderTplPop() {
+  const v = $('replyText').value, pop = $('tplPop');
+  if (!v.startsWith('/') || v.includes('\n') || !templates.length) { pop.classList.add('hidden'); return; }
+  const list = tplMatches(v.slice(1)); if (!list.length) { pop.classList.add('hidden'); return; }
+  tplSel = Math.min(tplSel, list.length - 1);
+  pop.innerHTML = list.map((t, i) => tplRow(t, i, i === tplSel)).join(''); pop.classList.remove('hidden');
+  pop.querySelectorAll('[data-ti]').forEach((b) => { b.onmousedown = (e) => { e.preventDefault(); useTpl(list[+b.dataset.ti]); }; });
+}
+$('replyText').addEventListener('input', () => { tplSel = 0; renderTplPop(); });
+$('replyText').addEventListener('keydown', (e) => {
+  if ($('tplPop').classList.contains('hidden')) return;
+  const list = tplMatches($('replyText').value.slice(1));
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopImmediatePropagation(); tplSel = (tplSel + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length; renderTplPop(); }
+  else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); e.stopImmediatePropagation(); if (list[tplSel]) useTpl(list[tplSel]); }
+  else if (e.key === 'Escape') { e.stopImmediatePropagation(); $('tplPop').classList.add('hidden'); }
+}, true);
+function renderTplTab() {
+  const g = $('emojiGrid'); g.classList.add('tp');
+  g.innerHTML = templates.length ? templates.map((t, i) => tplRow(t, i, false)).join('') : '<div class="emptyst">No templates yet. The manager adds them in “Team &amp; report”.</div>';
+  g.querySelectorAll('[data-ti]').forEach((b) => { b.onclick = () => useTpl(templates[+b.dataset.ti]); });
+}
+function renderTplAdmin() {
+  if (!$('tplList') || !me || me.role !== 'admin') return;
+  $('tplList').innerHTML = templates.length ? '<table>' + templates.map((t, i) => `<tr><td style="width:160px"><b>/${esc(t.name)}</b></td><td style="white-space:pre-wrap">${esc(t.text)}</td><td style="width:70px"><a href="#" data-tdel="${i}">delete</a></td></tr>`).join('') + '</table>' : '<div class="mute small">No templates yet.</div>';
+  $('tplList').querySelectorAll('[data-tdel]').forEach((a) => { a.onclick = (e) => { e.preventDefault(); const items = templates.filter((x, i) => i !== +a.dataset.tdel); setDoc(doc(db, 'config', 'templates'), { items }).catch((x) => note2('tplMsg', friendly(x), true)); }; });
+}
+const note2 = (el, t, bad) => { $(el).innerHTML = t || ''; $(el).className = 'note ' + (bad ? 'warn' : 'mute'); };
+$('tplAdd').onclick = async () => {
+  const name = $('tplName').value.trim().replace(/^\//, '').replace(/\s+/g, '-'), text = $('tplText').value.trim();
+  if (!name || !text) return note2('tplMsg', 'Enter a short name and the text.', true);
+  try { await setDoc(doc(db, 'config', 'templates'), { items: templates.filter((t) => t.name !== name).concat([{ name, text }]) }); $('tplName').value = ''; $('tplText').value = ''; note2('tplMsg', 'Saved.'); }
+  catch (e) { note2('tplMsg', friendly(e), true); }
+};
+// сигналы ожидания: 5 мин — мягкий, 10 мин — громкий; уведомление на экране
+let alertsOn = LS.get('work.alerts', true); const alerted = {};
+function renderAlertBtn() { $('alertBtn').textContent = alertsOn ? '🔔 Wait alerts: on' : '🔕 Wait alerts: off'; }
+$('alertBtn').onclick = (e) => { e.stopPropagation(); alertsOn = !alertsOn; LS.set('work.alerts', alertsOn); renderAlertBtn(); if (alertsOn && window.Notification && Notification.permission === 'default') Notification.requestPermission(); };
+renderAlertBtn();
+document.addEventListener('click', () => { if (alertsOn && window.Notification && Notification.permission === 'default') Notification.requestPermission().catch(() => {}); }, { once: true });
+function chime(level) {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const notes = level === 2 ? [988, 784, 988, 784] : [784, 988];
+    notes.forEach((f, i) => { const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.frequency.value = f; g.gain.value = level === 2 ? 0.2 : 0.1; o.connect(g); g.connect(audioCtx.destination); const t = audioCtx.currentTime + i * 0.18; o.start(t); o.stop(t + 0.14); });
+  } catch (e) {}
+}
+let alertPrimed = false;
+function checkAlerts(items, now) {
+  if (!me) return;
+  if (!alertPrimed) { alertPrimed = true; for (const i of items) { const w = now - i.firstAt; alerted[i.k + ':' + i.firstId] = w >= RED ? 2 : w >= YELLOW ? 1 : 0; } return; }   // при входе не звеним за старое
+  if (!alertsOn) return;
+  let lvl = 0, who = null;
+  for (const i of items) {
+    const w = now - i.firstAt, l = w >= RED ? 2 : w >= YELLOW ? 1 : 0;
+    const key2 = i.k + ':' + i.firstId;
+    if (l > (alerted[key2] || 0)) { alerted[key2] = l; if (l > lvl) { lvl = l; who = i; } }
+  }
+  if (!lvl) return;
+  chime(lvl);
+  try { if (window.Notification && Notification.permission === 'granted') new Notification(lvl === 2 ? '🔴 Waiting 10+ min: ' + who.title : '🟡 Waiting 5+ min: ' + who.title, { body: who.preview || '', tag: 'logix-' + who.k }); } catch (e) {}
+}
+setInterval(() => { if (me && !$('scrApp').classList.contains('hidden')) renderQueue(); }, 5000);
+
+/* ---------- статистика ---------- */
+let statPer = 'day', statWho = 'all', dailyCache = { from: '', rows: [] }, kpiCfg = { fixed: 70, strictBonus: 50 }, dashUnsub = null, dashRows = [];
+const dstr = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const fromDay = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+function weekStart(d) { const x = new Date(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
+function buckets(per) {
+  const today = fromDay(shiftOf(Date.now()).day), out = [];
+  if (per === 'day') for (let i = 13; i >= 0; i--) { const d = new Date(today); d.setDate(d.getDate() - i); out.push({ key: dstr(d), from: dstr(d), to: dstr(d), label: d.toLocaleDateString('en-US', { day: 'numeric', month: 'short' }) }); }
+  if (per === 'week') { const w0 = weekStart(today); for (let i = 11; i >= 0; i--) { const a = new Date(w0); a.setDate(a.getDate() - 7 * i); const b = new Date(a); b.setDate(b.getDate() + 6); out.push({ key: dstr(a), from: dstr(a), to: dstr(b), label: a.toLocaleDateString('en-US', { day: 'numeric', month: 'short' }) }); } }
+  if (per === 'month') for (let i = 11; i >= 0; i--) { const a = new Date(today.getFullYear(), today.getMonth() - i, 1), b = new Date(a.getFullYear(), a.getMonth() + 1, 0); out.push({ key: dstr(a), from: dstr(a), to: dstr(b), label: a.toLocaleDateString('en-US', { month: 'short', year: '2-digit' }) }); }
+  return out;
+}
+async function loadDaily(from) {
+  if (dailyCache.from && dailyCache.from <= from && Date.now() - dailyCache.at < 120e3) return dailyCache.rows;
+  const q = me.role === 'admin' ? query(collection(db, 'daily'), where('day', '>=', from)) : query(collection(db, 'daily'), where('uid', '==', me.uid));
+  const ss = await getDocs(q); countReads(ss);
+  const rows = []; ss.forEach((d) => rows.push(d.data()));
+  dailyCache = { from, rows: rows.filter((r) => r.day >= from), at: Date.now() };
+  return dailyCache.rows;
+}
+function sumRows(rows) {
+  const t = { replied: 0, fast: 0, respSum: 0, handleSum: 0, handleN: 0, closed: 0, strict: 0 };
+  for (const r of rows) for (const k of Object.keys(t)) t[k] += +r[k] || 0;
+  t.resp = t.replied ? t.respSum / t.replied : null; t.hand = t.handleN ? t.handleSum / t.handleN : null; t.fastPct = t.replied ? t.fast / t.replied : null;
+  return t;
+}
+function openStats() {
+  const adm = me.role === 'admin';
+  $('dashCard').classList.toggle('hidden', !adm); $('kpiCard').classList.toggle('hidden', !adm); $('rebuildCard').classList.toggle('hidden', !adm);
+  $('statsWho').classList.toggle('hidden', !adm);
+  $('statsTitle').textContent = adm ? 'Statistics' : 'My statistics';
+  if (adm) {
+    const names = [...new Set(Object.values(employees).map((e) => e.name))].sort();
+    $('statsWho').innerHTML = '<option value="all">Whole team</option>' + Object.entries(employees).sort((a, b) => (a[1].name || '').localeCompare(b[1].name || '')).map(([uid, e]) => `<option value="${uid}">${esc(e.name)}</option>`).join('');
+    $('statsWho').value = statWho; if (!names.length) statWho = 'all';
+    if (!$('kpiFixed').value) { $('kpiFixed').value = kpiCfg.fixed; $('kpiStrict').value = kpiCfg.strictBonus; }
+    if (!$('kpiMonth').value) { const d = new Date(); $('kpiMonth').value = d.getFullYear() + '-' + pad(d.getMonth() + 1); }
+    watchDash(); renderDash();
+  }
+  renderStats();
+}
+$('statsWho').onchange = () => { statWho = $('statsWho').value; renderStats(); };
+document.querySelectorAll('[data-per]').forEach((b) => { b.onclick = () => { statPer = b.dataset.per; document.querySelectorAll('[data-per]').forEach((x) => x.classList.toggle('on', x === b)); renderStats(); }; });
+async function renderStats() {
+  const bs = buckets(statPer);
+  let rows;
+  try { rows = (await loadDaily(bs[0].from)).filter((r) => r.day >= bs[0].from); } catch (e) { note2('statMsg', friendly(e), true); return; }
+  note2('statMsg', '');
+  if (me.role === 'admin' && statWho !== 'all') rows = rows.filter((r) => r.uid === statWho);
+  const per = bs.map((b) => ({ ...b, ...sumRows(rows.filter((r) => r.day >= b.from && r.day <= b.to)) }));
+  const tot = sumRows(rows), cur = per[per.length - 1], prev = per[per.length - 2];
+  const curName = { day: 'Today', week: 'This week', month: 'This month' }[statPer];
+  const delta = prev && prev.replied ? Math.round((cur.replied - prev.replied) / prev.replied * 100) : null;
+  $('statTiles').innerHTML = [
+    tile(curName + ': requests', cur.replied, prev ? 'previous ' + statPer + ': ' + prev.replied : ''),
+    tile('Avg time to reply', cur.resp == null ? '—' : dur(Math.round(cur.resp)), curName.toLowerCase()),
+    tile('Replied within 5 min', cur.fastPct == null ? '—' : Math.round(cur.fastPct * 100) + '%', curName.toLowerCase()),
+    tile('Requests, whole period', tot.replied, bs[0].label + ' – ' + cur.label),
+  ].join('');
+  barChart($('chReq'), per.map((p) => ({ label: p.label, v: p.replied, tip: `<b>${p.label}</b><br>${p.replied} requests answered` + (p.closed ? `<br>${p.closed} closed without reply` : '') })), (v) => String(v));
+  barChart($('chResp'), per.map((p) => ({ label: p.label, v: p.resp == null ? 0 : Math.round(p.resp), tip: `<b>${p.label}</b><br>` + (p.resp == null ? 'no replies' : 'avg ' + dur(Math.round(p.resp)) + ' to first reply') })), (v) => (v ? dur(v) : ''));
+  // по сотрудникам за выбранный период
+  if (me.role === 'admin' && statWho === 'all') {
+    const by = {}; for (const r of rows) (by[r.uid] = by[r.uid] || []).push(r);
+    const list = Object.entries(by).map(([uid, rs]) => ({ uid, name: (employees[uid] && employees[uid].name) || rs[0].name, ...sumRows(rs) })).sort((a, b) => b.replied - a.replied);
+    const mx = Math.max(1, ...list.map((x) => x.replied));
+    $('statEmp').innerHTML = '<h3 class="ch3">By employee · ' + bs[0].label + ' – ' + cur.label + '</h3><table class="kt"><tr><th>Employee</th><th>Shift</th><th class="n">Requests</th><th class="n">Avg reply</th><th class="n">Within 5 min</th><th class="n">Avg work</th><th class="n">No reply</th><th class="n">⭐ Difficult</th></tr>' +
+      list.map((x) => `<tr><td><a href="#" data-who="${x.uid}">${esc(x.name)}</a></td><td>${esc(shiftLabel((employees[x.uid] || {}).shift))}</td><td class="n"><span class="meter"><i style="width:${Math.round(x.replied / mx * 100)}%"></i></span><b>${x.replied}</b></td><td class="n">${x.resp == null ? '—' : dur(Math.round(x.resp))}</td><td class="n">${x.fastPct == null ? '—' : Math.round(x.fastPct * 100) + '%'}</td><td class="n">${x.hand == null ? '—' : dur(Math.round(x.hand))}</td><td class="n">${x.closed || 0}</td><td class="n">${x.strict || 0}</td></tr>`).join('') + '</table>';
+    $('statEmp').querySelectorAll('[data-who]').forEach((a) => { a.onclick = (e) => { e.preventDefault(); statWho = a.dataset.who; $('statsWho').value = statWho; renderStats(); }; });
+  } else $('statEmp').innerHTML = '';
+}
+const tile = (l, v, sub, cls) => `<div class="tile ${cls || ''}"><div class="tl">${esc(l)}</div><div class="tv">${v}</div><div class="ts">${esc(sub || '')}</div></div>`;
+function barChart(el, data, fmtV) {
+  const W = el.clientWidth || 800, H = 220, padL = 8, padB = 26, padT = 18, n = data.length;
+  const mx = Math.max(0, ...data.map((d) => d.v));
+  if (!mx) { el.innerHTML = '<div class="emptychart">No data for this period yet</div>'; return; }
+  const step = (W - padL * 2) / n, bw = Math.min(36, step * 0.62), ch = H - padB - padT;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">`;
+  for (let g = 0; g <= 3; g++) { const y = padT + ch * g / 3; svg += `<line class="grid" x1="${padL}" x2="${W - padL}" y1="${y}" y2="${y}"/>`; }
+  data.forEach((d, i) => {
+    const h = d.v ? Math.max(3, d.v / mx * ch) : 0, x = padL + step * i + (step - bw) / 2, y = padT + ch - h, r = Math.min(4, bw / 2, h);
+    if (h) svg += `<path class="bar" data-i="${i}" d="M${x},${padT + ch} V${y + r} Q${x},${y} ${x + r},${y} H${x + bw - r} Q${x + bw},${y} ${x + bw},${y + r} V${padT + ch} Z"/>`;
+    if (i === n - 1 || d.v === mx) svg += `<text class="val" x="${x + bw / 2}" y="${y - 5}" text-anchor="middle">${fmtV(d.v)}</text>`;
+    if (n <= 14 || i % 2 === (n - 1) % 2) svg += `<text x="${x + bw / 2}" y="${H - 8}" text-anchor="middle">${esc(d.label)}</text>`;
+    svg += `<rect data-i="${i}" x="${padL + step * i}" y="${padT}" width="${step}" height="${ch}" fill="transparent"/>`;
+  });
+  el.innerHTML = svg + '</svg><div class="ctip"></div>';
+  const tip = el.querySelector('.ctip');
+  el.querySelectorAll('rect[data-i]').forEach((rc) => {
+    rc.onmouseenter = () => { const i = +rc.dataset.i, d = data[i]; tip.innerHTML = d.tip; tip.classList.add('show'); el.querySelectorAll('.bar').forEach((b) => b.classList.toggle('dim', +b.dataset.i !== i)); const bx = (padL + step * i + step / 2) / W * el.clientWidth; const by = (padT + ch - (d.v / mx * ch)) / H * el.clientHeight; tip.style.left = bx + 'px'; tip.style.top = (by - 8) + 'px'; };
+    rc.onmouseleave = () => { tip.classList.remove('show'); el.querySelectorAll('.bar').forEach((b) => b.classList.remove('dim')); };
+  });
+}
+window.addEventListener('resize', () => { if (!$('tab_stats').classList.contains('hidden')) renderStats(); });
+// «Сейчас»: панель руководителя
+function watchDash() {
+  if (dashUnsub || !db) { renderDash(); return; }
+  const day = shiftOf(Date.now()).day;
+  dashUnsub = onSnapshot(query(collection(db, 'daily'), where('day', '==', day)), (s) => { countReads(s); dashRows = []; s.forEach((d) => dashRows.push(d.data())); renderDash(); }, () => {});
+  unsub.push(() => { if (dashUnsub) dashUnsub(); dashUnsub = null; });
+  setInterval(() => { if (!$('tab_stats').classList.contains('hidden')) renderDash(); }, 5000);
+}
+function renderDash() {
+  if (!me || me.role !== 'admin') return;
+  const now = nowSec(), sh = shiftOf(Date.now());
+  const waiting = Object.values(queue).filter((i) => !claims[i.k] && !isSkipped(i) && !isInternal(i.k));
+  const oldest = waiting.reduce((a, i) => Math.max(a, now - i.firstAt), 0);
+  const late = waiting.filter((i) => now - i.firstAt >= RED).length;
+  const t = sumRows(dashRows);
+  $('dashShift').textContent = 'Shift: ' + shiftLabel(sh.name) + ' · ' + sh.day;
+  $('dashTiles').innerHTML = [
+    tile('Waiting now', waiting.length, late ? late + ' waiting 10+ min' : 'in “New”', late ? 'warn' : ''),
+    tile('Longest wait', waiting.length ? clock(oldest) : '—', 'oldest request', oldest >= RED ? 'warn' : ''),
+    tile('In progress', Object.keys(claims).length, 'taken, not finished'),
+    tile('Answered today', t.replied, t.resp == null ? '' : 'avg reply ' + dur(Math.round(t.resp))),
+  ].join('');
+  const onShift = Object.entries(employees).filter(([, e]) => e.active !== false && e.shift === sh.name).map(([, e]) => e.name);
+  const working = [...new Set(Object.values(claims).map((c) => c.name))];
+  const todayBy = {}; for (const r of dashRows) todayBy[r.name] = (todayBy[r.name] || 0) + (+r.replied || 0);
+  $('dashTeam').innerHTML = '<b>On shift by schedule:</b> ' + (esc(onShift.join(', ')) || '<span class="mute">nobody assigned</span>') +
+    (working.length ? ' &nbsp;·&nbsp; <b>Working on requests now:</b> ' + esc(working.join(', ')) : '') +
+    (Object.keys(todayBy).length ? '<br><b>Answered today:</b> ' + Object.entries(todayBy).sort((a, b) => b[1] - a[1]).map(([n, v]) => esc(n) + ' ' + v).join(' · ') : '');
+}
+// месячный KPI
+let kpiRows = [];
+$('kpiSave').onclick = async () => { try { await setDoc(doc(db, 'config', 'kpi'), { fixed: Math.min(100, Math.max(0, +$('kpiFixed').value || 0)), strictBonus: Math.max(0, +$('kpiStrict').value || 0) }); toast('KPI settings saved'); } catch (e) { alert(friendly(e)); } };
+$('kpiBtn').onclick = async () => {
+  const m = $('kpiMonth').value; if (!m) return;
+  const [y, mo] = m.split('-').map(Number), from = m + '-01', to = dstr(new Date(y, mo, 0));
+  let rows;
+  try { const ss = await getDocs(query(collection(db, 'daily'), where('day', '>=', from), where('day', '<=', to))); countReads(ss); rows = []; ss.forEach((d) => rows.push(d.data())); }
+  catch (e) { $('kpiOut').innerHTML = '<div class="warn">' + friendly(e) + '</div>'; return; }
+  const by = {}; for (const r of rows) (by[r.uid] = by[r.uid] || []).push(r);
+  const uids = new Set([...Object.keys(by), ...Object.entries(employees).filter(([, e]) => e.active !== false && e.role !== 'admin').map(([u]) => u)]);
+  const list = [...uids].map((uid) => { const e = employees[uid] || {}; return { uid, name: e.name || (by[uid] && by[uid][0].name) || '?', salary: +e.salary || 0, strictAcc: !!e.strict, ...sumRows(by[uid] || []) }; });
+  const best = Math.max(1, ...list.map((x) => x.replied));
+  const fixed = (kpiCfg.fixed ?? 70) / 100, sb = +kpiCfg.strictBonus || 0;
+  kpiRows = list.map((x) => {
+    const speed = x.fastPct || 0, vol = x.replied / best, qual = x.replied + x.closed ? x.replied / (x.replied + x.closed) : 0;
+    const score = Math.round(speed * 40 + vol * 30 + qual * 30);
+    const bonus = x.strictAcc ? sb : 0;
+    const pay = Math.round(x.salary * fixed + x.salary * (1 - fixed) * score / 100 + bonus);
+    return { ...x, speed, vol, qual, score, bonus, pay };
+  }).sort((a, b) => b.score - a.score);
+  $('kpiOut').innerHTML = '<table class="kt" style="margin-top:12px"><tr><th>Employee</th><th class="n">Requests</th><th class="n">Within 5 min</th><th class="n">Avg reply</th><th class="n">No reply</th><th class="n">Speed /40</th><th class="n">Volume /30</th><th class="n">Quality /30</th><th class="n">KPI score</th><th class="n">Salary</th><th class="n">⭐ Bonus</th><th class="n">Pay</th></tr>' +
+    kpiRows.map((x) => `<tr><td>${esc(x.name)}</td><td class="n">${x.replied}</td><td class="n">${x.fastPct == null ? '—' : Math.round(x.fastPct * 100) + '%'}</td><td class="n">${x.resp == null ? '—' : dur(Math.round(x.resp))}</td><td class="n">${x.closed}</td><td class="n">${Math.round(x.speed * 40)}</td><td class="n">${Math.round(x.vol * 30)}</td><td class="n">${Math.round(x.qual * 30)}</td><td class="n"><span class="meter"><i style="width:${x.score}%"></i></span><b>${x.score}</b></td><td class="n">${x.salary ? '$' + x.salary : '<span class="mute">set in Team</span>'}</td><td class="n">${x.bonus ? '$' + x.bonus : '—'}</td><td class="n"><b>${x.salary ? '$' + x.pay : '—'}</b></td></tr>`).join('') + '</table>';
+};
+$('kpiCsv').onclick = () => {
+  if (!kpiRows.length) return alert('Press “Calculate” first.');
+  const head = ['Employee', 'Requests', 'Within 5 min %', 'Avg reply sec', 'No reply', 'Speed (40)', 'Volume (30)', 'Quality (30)', 'KPI score', 'Salary', 'Difficult-client bonus', 'Pay'];
+  const lines = [head].concat(kpiRows.map((x) => [x.name, x.replied, x.fastPct == null ? '' : Math.round(x.fastPct * 100), x.resp == null ? '' : Math.round(x.resp), x.closed, Math.round(x.speed * 40), Math.round(x.vol * 30), Math.round(x.qual * 30), x.score, x.salary, x.bonus, x.salary ? x.pay : '']));
+  const csv = '﻿' + lines.map((r) => r.map((c) => '"' + String(c).replace(/"/g, '""') + '"').join(',')).join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'LOGIX_KPI_' + $('kpiMonth').value + '.csv'; a.click();
+};
+// пересчёт дневных итогов из истории задач (разово, руководитель)
+$('rebuildBtn').onclick = async () => {
+  if (!confirm('Rebuild daily statistics for the last 62 days from the task history?')) return;
+  note2('rebuildMsg', 'Reading history…');
+  try {
+    const since = Date.now() - 62 * 86400e3;
+    const ss = await getDocs(query(collection(db, 'replies'), where('claimAt', '>=', since))); countReads(ss);
+    const agg = {};
+    ss.forEach((d) => {
+      const t = d.data(); if (!t.uid) return; if (groupFlags[key(t.acc, t.chatId)] && groupFlags[key(t.acc, t.chatId)].internal) return;
+      const add = (ms, f) => { const day = shiftOf(ms).day, id = day + '_' + t.uid; const a = agg[id] = agg[id] || { uid: t.uid, name: t.name, day, replied: 0, fast: 0, respSum: 0, handleSum: 0, handleN: 0, closed: 0, strict: 0 }; for (const [k, v] of Object.entries(f)) a[k] += v; };
+      if (t.firstReplyAt) add(t.firstReplyAt, { replied: 1, fast: (t.responseSec || 0) <= YELLOW ? 1 : 0, respSum: t.responseSec || 0, strict: t.strict ? 1 : 0 });
+      if (t.state === 'done' && t.handleSec != null) add(t.finishAt || t.claimAt, { handleSum: t.handleSec, handleN: 1 });
+      if (t.state === 'closed') add(t.finishAt || t.claimAt, { closed: 1 });
+    });
+    const ids = Object.keys(agg);
+    for (let i = 0; i < ids.length; i++) { await setDoc(doc(db, 'daily', ids[i]), agg[ids[i]]); if (i % 20 === 0) note2('rebuildMsg', 'Writing ' + (i + 1) + ' of ' + ids.length + '…'); }
+    dailyCache = { from: '', rows: [] };
+    note2('rebuildMsg', 'Done: ' + ss.size + ' tasks → ' + ids.length + ' daily totals.'); renderStats();
+  } catch (e) { note2('rebuildMsg', friendly(e), true); }
+};
+
 async function afterSent(it, sentAt) {
   sentAt = sentAt || Date.now();
+  if (isInternal(it.k)) { delete queue[it.k]; replyTo = null; renderReplyBar(); renderQueue(); loadChat(true); return; }
   try {
     if (!claims[it.k] || claims[it.k].uid !== me.uid) {
       // написал в чат, не нажав «Взял» — берём автоматически (например, «hello» в группе)
@@ -1764,10 +2066,12 @@ async function afterSent(it, sentAt) {
     const t = cl && myTasks.find((x) => x.id === cl.task);
     if (cl && cl.task && !(t && t.firstReplyAt)) {
       const now = Date.now();
-      await updateDoc(doc(db, 'replies', cl.task), { firstReplyAt: now, responseSec: Math.round((now - (t ? t.requestAt : cl.at)) / 1000) });
+      const rs = Math.max(0, Math.round((now - (t ? t.requestAt : cl.at)) / 1000));
+      await updateDoc(doc(db, 'replies', cl.task), { firstReplyAt: now, responseSec: rs });
+      bumpDaily({ replied: 1, fast: rs <= YELLOW ? 1 : 0, respSum: rs, strict: isStrict(it.k) ? 1 : 0 });
     }
   } catch (e) { note('qMsg', friendly(e), true); }
-  if (it.kind === 'group' && !(groupFlags[it.k] && groupFlags[it.k].working)) setDoc(doc(db, 'groupFlags', it.k), { working: true, workingAt: Date.now() }, { merge: true }).catch(() => {});
+  if (it.kind === 'group' && !(groupFlags[it.k] && groupFlags[it.k].working) && !isInternal(it.k)) setDoc(doc(db, 'groupFlags', it.k), { working: true, workingAt: Date.now() }, { merge: true }).catch(() => {});
   delete queue[it.k];
   replyTo = null; renderReplyBar();
   renderQueue(); renderChatHead(); loadChat(true);
@@ -1844,13 +2148,15 @@ function renderEmployees() {
   $('splitParts').value = String(split.parts || 1); $('splitOver').value = String(split.overflowMin || 10);
   const list = Object.entries(employees).sort((a, b) => (a[1].name || '').localeCompare(b[1].name || ''));
   const roster = SHIFTS.map((x) => '<div><b>' + shiftLabel(x.name) + ':</b> ' + (esc(list.filter(([, e]) => e.shift === x.name && e.active !== false).map(([, e]) => e.name).join(', ')) || '<span class="mute">nobody</span>') + '</div>').join('');
-  $('empList').innerHTML = '<div class="roster">' + roster + '</div><table><tr><th>Name</th><th>Login</th><th>Role</th><th>Shift</th><th>Chats</th><th>Status</th><th></th></tr>' + list.map(([uid, e]) =>
-    `<tr><td>${esc(e.name)}</td><td>${esc(e.login)}</td><td>${e.role === 'admin' ? 'manager' : 'employee'}</td><td>${shiftSelect(uid, e.shift || '')}</td><td>${partSelect(uid, e.part || 0)}</td>
+  $('empList').innerHTML = '<div class="roster">' + roster + '</div><table><tr><th>Name</th><th>Login</th><th>Role</th><th>Shift</th><th>Chats</th><th title="Can take difficult clients">⭐ Access</th><th>Salary $</th><th>Status</th><th></th></tr>' + list.map(([uid, e]) =>
+    `<tr><td>${esc(e.name)}</td><td>${esc(e.login)}</td><td>${e.role === 'admin' ? 'manager' : 'employee'}</td><td>${shiftSelect(uid, e.shift || '')}</td><td>${partSelect(uid, e.part || 0)}</td><td><input type="checkbox" data-strict="${uid}" ${e.strict ? 'checked' : ''}></td><td><input type="number" min="0" data-sal="${uid}" value="${e.salary || ''}" placeholder="—" style="width:80px"></td>
      <td>${e.active === false ? '<span class="warn">disabled</span>' : '<span class="ok">active</span>'}</td>
      <td>${uid === me.uid ? '' : `<a href="#" data-u="${uid}">${e.active === false ? 'enable' : 'disable'}</a>`}</td></tr>`).join('') + '</table>';
   $('empList').querySelectorAll('select[data-part]').forEach((sel) => {
     sel.onchange = async () => { try { await updateDoc(doc(db, 'employees', sel.dataset.part), { part: +sel.value }); if (sel.dataset.part === me.uid) { me.part = +sel.value; renderQueue(); } } catch (x) { alert(friendly(x)); } };
   });
+  $('empList').querySelectorAll('[data-strict]').forEach((c) => { c.onchange = () => updateDoc(doc(db, 'employees', c.dataset.strict), { strict: c.checked }).catch((x) => alert(friendly(x))); });
+  $('empList').querySelectorAll('[data-sal]').forEach((c) => { c.onchange = () => updateDoc(doc(db, 'employees', c.dataset.sal), { salary: +c.value || 0 }).catch((x) => alert(friendly(x))); });
   $('empList').querySelectorAll('select[data-shift]').forEach((sel) => {
     sel.onchange = async () => { try { await updateDoc(doc(db, 'employees', sel.dataset.shift), { shift: sel.value }); if (sel.dataset.shift === me.uid) { me.shift = sel.value; tick(); } } catch (x) { alert(friendly(x)); } };
   });
@@ -1950,5 +2256,5 @@ function renderReport(rows, callRows, skipRows) {
 
 /* тестовый доступ только при локальной проверке */
 if (location.hostname === '127.0.0.1' && /[?&]test/.test(location.search)) {
-  window.__t = { setSplit: (p, mp) => { split = { parts: p, overflowMin: 10 }; me.part = mp; renderQueue(); }, accBar: renderAccBar, queue, live, ring: (id, r) => { ringing[id] = r; renderCalls(); }, claims: () => claims, setDone: (d) => { myTasks = d; myShiftKey = 'x'; renderMine(); }, setMe: (m) => { me = m; show('scrApp'); tab('queue'); }, openChat, renderQueue, saved: (a) => { saved = a; }, emps: (e) => { employees = e; $("adminTab").classList.remove('hidden'); tab('admin'); renderEmployees(); } };
+  window.__t = { setSplit: (p, mp) => { split = { parts: p, overflowMin: 10 }; me.part = mp; renderQueue(); }, accBar: renderAccBar, queue, live, ring: (id, r) => { ringing[id] = r; renderCalls(); }, claims: () => claims, setDone: (d) => { myTasks = d; myShiftKey = 'x'; renderMine(); }, setMe: (m) => { me = m; show('scrApp'); tab('queue'); }, openChat, renderQueue, saved: (a) => { saved = a; }, stats: (rows, dash) => { dailyCache = { from: '0000', rows, at: Date.now() + 1e9 }; dashRows = dash; tab('stats'); }, flags: (f) => { groupFlags = f; renderQueue(); renderChatHead(); }, tpls: (t) => { templates = t; }, setNote: (n) => { tnote = n; renderNote(); }, emps: (e) => { employees = e; $("adminTab").classList.remove('hidden'); tab('admin'); renderEmployees(); } };
 }

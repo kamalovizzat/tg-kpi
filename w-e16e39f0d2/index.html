@@ -402,6 +402,44 @@
   #msgs.selecting .rbtn{display:none!important}
   #selBar{align-items:center}
   .media.video .ph{background-color:#1f2a24}
+  /* v22 */
+  #noteBar{display:flex;align-items:center;gap:10px;padding:7px 14px;background:#fff8db;border-bottom:1px solid #f1e3a6;font-size:13px}
+  #noteBar .nt{flex:1;min-width:0;white-space:pre-wrap}
+  @media (prefers-color-scheme:dark){#noteBar{background:#3a3315;border-color:#5a4d1c}}
+  #noteEditor{padding:8px 14px;background:var(--card);border-bottom:1px solid var(--line)}
+  #noteEditor textarea{width:100%;margin-bottom:6px}
+  #strictBar{padding:6px 14px;background:#fff1e6;color:#9a3412;font-size:13px;font-weight:600;border-bottom:1px solid #fed7aa}
+  .tag.star{background:#ffedd5;color:#9a3412} .tag.int{background:#e0e7ff;color:#3730a3}
+  #tplPop{margin:6px 14px 0;border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.12);max-height:240px;overflow:auto;background:var(--card);animation:rise .2s var(--ease)}
+  #tplPop .ti,.egrid .ti{display:block;width:100%;text-align:left;background:transparent;color:var(--ink);padding:8px 12px;border-radius:0;border-bottom:1px solid var(--line)}
+  #tplPop .ti b,.egrid .ti b{color:var(--brand);margin-right:8px}
+  #tplPop .ti span,.egrid .ti span{color:var(--mute);font-size:13px}
+  #tplPop .ti.on,#tplPop .ti:hover,.egrid .ti:hover{background:rgba(1,117,70,.08);box-shadow:none;filter:none}
+  .egrid.tp{display:block;padding:0}
+  .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
+  .tile{background:var(--bg);border-radius:14px;padding:12px 14px}
+  .tile .tl{font-size:12px;color:var(--mute);font-weight:600}
+  .tile .tv{font-size:26px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums}
+  .tile .ts{font-size:12px;color:var(--mute)}
+  .tile.warn .tv{color:#dc2626}
+  .segp{display:flex;background:var(--bg);border-radius:999px;padding:3px}
+  .segp button{background:transparent;color:var(--mute);font-weight:600;border-radius:999px;padding:6px 14px}
+  .segp button.on{background:var(--card);color:var(--brand);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+  .segp button:hover:not(:disabled){box-shadow:none;filter:none;color:var(--ink)}
+  .ch3{margin:16px 0 4px;font-size:14px}
+  .chart{position:relative;height:220px}
+  .chart svg{width:100%;height:100%;overflow:visible}
+  .chart .bar{fill:var(--brand);transition:opacity .2s}
+  .chart .bar.dim{opacity:.35}
+  .chart .grid{stroke:var(--line);stroke-width:1}
+  .chart text{fill:var(--mute);font-size:11px}
+  .chart .val{fill:var(--ink);font-weight:600}
+  .ctip{position:absolute;pointer-events:none;background:var(--ink);color:var(--card);border-radius:8px;padding:6px 9px;font-size:12px;white-space:nowrap;transform:translate(-50%,-100%);opacity:0;transition:opacity .15s}
+  .ctip.show{opacity:1}
+  .emptychart{display:flex;align-items:center;justify-content:center;height:100%;color:var(--mute);font-size:13px;background:var(--bg);border-radius:12px}
+  .kt td.n,.kt th.n{text-align:right}
+  .meter{display:inline-block;width:70px;height:6px;border-radius:3px;background:var(--line);vertical-align:middle;margin-right:6px;overflow:hidden}
+  .meter i{display:block;height:100%;background:var(--brand);border-radius:3px}
 </style>
 </head>
 <body>
@@ -434,6 +472,7 @@
     <b class="brand"><img src="logo-mark-white.png" alt="" class="logo">LOGIX</b>
     <div class="tabs">
       <button data-tab="queue">Chats <span id="qCount" class="hidden"></span></button>
+      <button data-tab="stats">Statistics</button>
       <button data-tab="tg">Telegram</button>
       <button data-tab="admin" id="adminTab" class="hidden">Team &amp; report</button>
     </div>
@@ -447,6 +486,7 @@
         <div class="mrow"><span>Shift</span><span id="shiftNow" class="pill"></span></div>
         <div class="mrow"><span>Version</span><span id="verLbl" class="pill"></span></div>
         <div class="msep"></div>
+        <button class="mitem" id="alertBtn">🔔 Wait alerts: on</button>
         <button class="mitem" id="chPw">🔑 Change password</button>
         <button class="mitem danger" id="logoutBtn">⎋ Sign out</button>
       </div>
@@ -498,24 +538,31 @@
               <button class="mitem" id="releaseBtn">↩ Return to “New”</button>
               <button class="mitem" id="doneBtn">✕ Close without reply</button>
               <button class="mitem" id="hideBtn">🙈 Hide group from “New”</button>
+              <button class="mitem" id="noteBtn">📝 Team note</button>
+              <button class="mitem" id="strictBtn">⭐ Mark as difficult client</button>
+              <button class="mitem" id="internalBtn">🏠 Mark as internal chat (never counted)</button>
             </div>
           </div>
           <button class="iconbtn" id="closeChat" title="Close chat (Esc)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
         </div>
         <div id="searchBar" class="hidden"><input id="searchIn" placeholder="Search in this chat"><span id="searchCnt" class="small mute"></span><button class="sbtn" id="searchUp" title="Older">▲</button><button class="sbtn" id="searchDown" title="Newer">▼</button><button class="sbtn" id="searchClose" title="Close (Esc)">✕</button></div>
         <div id="pinBar" class="hidden"><div class="pl"><b>📌 Pinned message</b><div id="pinText"></div></div><button class="sbtn ghost small" id="pinClose" title="Unpin">✕</button></div>
+        <div id="noteBar" class="hidden"><span class="nic">📝</span><div class="nt"><div id="noteText"></div><div id="noteBy" class="small mute"></div></div><button class="ghost small" id="noteEdit">Edit</button></div>
+        <div id="noteEditor" class="hidden"><textarea id="noteIn" rows="2" placeholder="Note for the whole team about this driver / chat (truck, ELD issue, special rules…)"></textarea><div class="row" style="gap:6px;justify-content:flex-end"><button class="ghost small" id="noteDel">Delete note</button><button class="ghost small" id="noteCancel">Cancel</button><button class="small" id="noteSave">Save</button></div></div>
+        <div id="strictBar" class="hidden">⭐ Difficult client: only employees with access take these requests</div>
         <div id="msgs"></div>
         <button id="toBottom" title="Jump to latest">↓<i id="newCnt"></i></button>
         <div class="bottom">
           <div id="replyBar" class="hidden"><span id="replyBarText"></span><a href="#" id="replyCancel">✕</a></div>
           <div id="pending" class="hidden"></div>
           <div id="upProgress" class="hidden small mute"></div>
+          <div id="tplPop" class="hidden"></div>
           <div id="composer" class="reply">
             <button class="icon" id="attachBtn" title="Attach photo or file">📎</button>
             <input type="file" id="fileInput" multiple class="hidden">
             <textarea id="replyText" rows="1" placeholder="Message… (Enter to send, Shift+Enter for new line, you can paste a screenshot)"></textarea>
             <div class="menuwrap"><button class="icon" id="emojiBtn" title="Emoji and stickers"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><path d="M8 14.5a5 5 0 0 0 8 0"/><circle cx="9" cy="10" r=".8" fill="currentColor"/><circle cx="15" cy="10" r=".8" fill="currentColor"/></svg></button>
-              <div class="menu up" id="emojiPanel"><div class="etabs"><button data-et="emoji" class="on">Emoji</button><button data-et="stickers">Stickers</button></div><div id="emojiGrid" class="egrid"></div></div></div>
+              <div class="menu up" id="emojiPanel"><div class="etabs"><button data-et="emoji" class="on">Emoji</button><button data-et="stickers">Stickers</button><button data-et="tpl">Templates</button></div><div id="emojiGrid" class="egrid"></div></div></div>
             <button class="icon" id="micBtn" title="Record voice message">🎤</button>
             <button id="sendBtn">Send</button>
           </div>
@@ -580,6 +627,42 @@
     </div>
   </div></div>
 
+  <div id="tab_stats" class="hidden scroll"><div class="pad">
+    <div class="card" id="dashCard">
+      <div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Right now</h2><span class="small mute" id="dashShift"></span></div>
+      <div class="tiles" id="dashTiles"></div>
+      <div id="dashTeam" class="small"></div>
+    </div>
+    <div class="card">
+      <div class="row" style="justify-content:space-between;align-items:center;gap:10px">
+        <h2 style="margin:0" id="statsTitle">Statistics</h2>
+        <div class="row" style="gap:8px;align-items:center">
+          <select id="statsWho" class="hidden"></select>
+          <div class="segp" id="statsPer"><button data-per="day" class="on">Daily</button><button data-per="week">Weekly</button><button data-per="month">Monthly</button></div>
+        </div>
+      </div>
+      <div class="small mute" style="margin:6px 0 4px">A request is counted only when we <b>replied</b> to it. Closed without reply, skipped and internal chats are not counted.</div>
+      <div class="tiles" id="statTiles"></div>
+      <h3 class="ch3">Requests answered</h3><div class="chart" id="chReq"></div>
+      <h3 class="ch3">Average time to first reply</h3><div class="chart" id="chResp"></div>
+      <div id="statEmp"></div>
+      <div id="statMsg" class="note small"></div>
+    </div>
+    <div class="card" id="kpiCard">
+      <div class="row" style="justify-content:space-between;align-items:center;gap:10px">
+        <h2 style="margin:0">Monthly KPI and pay</h2>
+        <div class="row" style="gap:8px;align-items:center"><input type="month" id="kpiMonth"><button id="kpiBtn">Calculate</button><button class="ghost" id="kpiCsv">⬇ Excel</button></div>
+      </div>
+      <div class="row small" style="gap:14px;margin:10px 0;align-items:center">
+        <label class="mute">Fixed part, %<input type="number" id="kpiFixed" min="0" max="100" style="width:70px;margin-left:6px"></label>
+        <label class="mute">Difficult-client bonus, $<input type="number" id="kpiStrict" min="0" style="width:80px;margin-left:6px"></label>
+        <button class="ghost small" id="kpiSave">Save settings</button>
+      </div>
+      <div class="small mute">KPI score (0–100) = <b>Speed 40</b> (share replied within 5 min) + <b>Volume 30</b> (requests vs the best employee) + <b>Quality 30</b> (share of taken requests that got a reply). Pay = salary × fixed % + salary × KPI % × score/100 + difficult-client bonus. Set salaries in Team.</div>
+      <div id="kpiOut"></div>
+    </div>
+    <div class="card" id="rebuildCard"><div class="row" style="justify-content:space-between;align-items:center"><span class="small mute">Statistics are kept as daily totals. If numbers look incomplete for older days, rebuild them from the task history.</span><button class="ghost small" id="rebuildBtn">Rebuild from history</button></div><div id="rebuildMsg" class="note small"></div></div>
+  </div></div>
   <div id="tab_admin" class="hidden scroll"><div class="pad">
     <div class="card">
       <h2 style="margin-top:0">Report</h2>
@@ -612,10 +695,21 @@
       </div>
       <div id="empMsg" class="note"></div>
     </div>
+    <div class="card">
+      <h2 style="margin-top:0">Reply templates</h2>
+      <div class="small mute" style="margin-bottom:8px">Employees type <b>/</b> in the message box (or open 😊 → Templates) and pick a template.</div>
+      <div id="tplList"></div>
+      <div class="row" style="align-items:flex-end">
+        <label class="mute small" style="display:flex;flex-direction:column">Short name<input id="tplName" placeholder="eld-reconnect" style="width:160px"></label>
+        <label class="mute small" style="display:flex;flex-direction:column;flex:1">Text<textarea id="tplText" rows="2" style="width:100%"></textarea></label>
+        <button id="tplAdd">Add</button>
+      </div>
+      <div id="tplMsg" class="note"></div>
+    </div>
   </div></div>
 </div>
 
-<script src="config.js?v=21"></script>
-<script src="app.js?v=21"></script>
+<script src="config.js?v=22"></script>
+<script src="app.js?v=22"></script>
 </body>
 </html>

@@ -44,6 +44,15 @@ service cloud.firestore {
       allow create: if isAdmin() || (isStaff() && request.resource.data.keys().hasOnly(['working', 'workingAt']));
       allow update: if isAdmin() || (isStaff() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['working', 'workingAt']));
     }
+    // Заметки команды к водителю / чату
+    match /notes/{id} {
+      allow read, write: if isStaff();
+    }
+    // Дневные итоги для статистики: сотрудник пишет и видит свои, руководитель — все
+    match /daily/{id} {
+      allow read: if isAdmin() || (isStaff() && resource.data.uid == request.auth.uid);
+      allow create, update: if isAdmin() || (isStaff() && request.resource.data.uid == request.auth.uid);
+    }
     // Задачи: от «Взял в работу» до «Закончил». Сотрудник видит и меняет только свои.
     match /replies/{id} {
       allow create: if isStaff() && request.resource.data.uid == request.auth.uid;

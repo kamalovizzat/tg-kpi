@@ -18,7 +18,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
 const DOMAIN = '@tg-kpi.app';
-const VERSION = '2026-12-15.23';
+const VERSION = '2026-12-15.24';
 const loginToEmail = (l) => l.trim().toLowerCase().replace(/\s+/g, '') + DOMAIN;
 const nowSec = () => Math.floor(Date.now() / 1000);
 const pad = (n) => (n < 10 ? '0' : '') + n;
@@ -655,12 +655,15 @@ function renderAccBar() {
   $('accMenu').querySelectorAll('[data-acc]').forEach((b) => { b.onclick = () => { accFilter = b.dataset.acc; LS.set('work.accFilter', accFilter); renderAccBar(); renderQueue(); renderGroups(); renderAllChats(); }; });
 }
 const GI = '<span class="gi"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="8" r="3.6"/><path d="M2 19c0-3.6 3.1-6 7-6s7 2.4 7 6v1H2z"/><circle cx="17" cy="9" r="2.8" opacity=".7"/><path d="M17.5 13c2.6.3 4.5 2.2 4.5 5v2h-4.4v-1c0-2.4-.8-4.4-2.3-5.6.7-.3 1.4-.4 2.2-.4z" opacity=".7"/></svg></span>';
+const CI = '<span class="gi"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M3 10v4a1 1 0 0 0 1 1h2l5 4V5L6 9H4a1 1 0 0 0-1 1zm13.5 2A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg></span>';
+const BI = '<span class="gi"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M11 2h2v3h4a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h4zM8.5 10a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM8 15v1.5h8V15zM1 10h2v5H1zm20 0h2v5h-2z"/></svg></span>';
+const PIN = '<span class="pinic" title="Pinned in Telegram"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M14.5 2.5 21.5 9.5l-2 .8-4.2 4.2-.6 4.6-1.4 1.4-4-4-4.6 4.6H3.3v-1.4l4.6-4.6-4-4 1.4-1.4 4.6-.6 4.2-4.2z"/></svg></span>';
 const sideQ = () => $('sideSearch').value.trim().toLowerCase();
 function rowHtml(o) {
   const multi = saved.length > 1;
   return `<div class="qi ${o.cls || ''} ${current === o.k ? 'sel' : ''}" data-k="${esc(o.k)}" ${o.attrs || ''}>
     <div class="qa">${avatar(o.title, o.chatId)}${multi ? `<i class="accdot" style="--c:${accColor(o.acc)}" title="${esc(accName(o.acc))}"></i>` : ''}</div>
-    <div class="qb"><div class="qt"><b>${o.kind === 'group' ? GI : ''}${esc(o.title)}</b>${o.right || ''}</div>
+    <div class="qb"><div class="qt"><b>${o.kind === 'group' ? GI : o.kind === 'channel' ? CI : o.kind === 'bot' ? BI : ''}${esc(o.title)}</b>${o.right || ''}</div>
     <div class="qp"><span class="pv">${multi ? `<span class="accn" style="--c:${accColor(o.acc)}">${esc(accName(o.acc))}</span>` : ''}${o.preview || ''}</span>${o.badges || ''}</div>${o.sub ? '<div class="qc">' + o.sub + '</div>' : ''}</div></div>`;
 }
 function moveInk() {
@@ -837,13 +840,13 @@ async function loadAllChats() {
   for (const accId of Object.keys(live)) {
     try {
       for await (const d of live[accId].c.iterDialogs({ limit: 150 })) {
-        const e = d.entity; if (!e || d.isChannel && !d.isGroup) continue;
+        const e = d.entity; if (!e) continue;
         if (d.isUser && (e.self || String(e.id) === '777000')) continue;
-        res.push({ k: key(accId, String(d.id)), acc: accId, chatId: String(d.id), entity: e, kind: d.isGroup ? 'group' : 'private', title: titleOf(e), date: d.date || 0, preview: d.message ? preview(d.message) : '', unread: d.unreadCount || 0 });
+        res.push({ k: key(accId, String(d.id)), acc: accId, chatId: String(d.id), entity: e, kind: d.isGroup ? 'group' : d.isChannel ? 'channel' : e.bot ? 'bot' : 'private', title: titleOf(e), date: d.date || 0, preview: d.message ? preview(d.message) : '', unread: d.unreadCount || 0, pinned: !!d.pinned, pinOrd: res.length });
       }
     } catch (e) { note('qMsg', friendly(e), true); }
   }
-  allChats = res.sort((a, b) => b.date - a.date);
+  allChats = res.sort((a, b) => (b.pinned - a.pinned) || (a.pinned ? a.pinOrd - b.pinOrd : b.date - a.date));   // закреплённые в Telegram — сверху
   renderAllChats();
 }
 function renderAllChats() {
@@ -851,7 +854,7 @@ function renderAllChats() {
   const q = sideQ();
   const list = allChats.filter((c) => accOk(c.acc) && (!q || c.title.toLowerCase().includes(q))).slice(0, 200);
   $('allList').innerHTML = list.length ? list.map((c) => rowHtml({ k: c.k, title: c.title, chatId: c.chatId, kind: c.kind, acc: c.acc,
-      right: `<span class="wait">${c.date ? dayTime(c.date) : ''}</span>`, preview: esc(c.preview), badges: c.unread ? '<span class="cnt">' + c.unread + '</span>' : '' })).join('') : '<div class="empty">Nothing found</div>';
+      right: `<span class="wait">${c.date ? dayTime(c.date) : ''}</span>`, preview: esc(c.preview), badges: (c.unread ? '<span class="cnt' + (c.kind === 'channel' ? ' gray' : '') + '">' + c.unread + '</span>' : '') + (c.pinned ? PIN : '') })).join('') : '<div class="empty">Nothing found</div>';
   $('allList').querySelectorAll('.qi').forEach((el) => { el.onclick = () => openChat(el.dataset.k, allChats.find((c) => c.k === el.dataset.k)); });
 }
 
@@ -961,7 +964,7 @@ function renderChatHead() {
   if (!openItem) return;
   const k = openItem.k, cl = claims[k], q = queue[k], mine = cl && cl.uid === me.uid;
   $('chatAva').innerHTML = avatar(openItem.title, openItem.chatId);
-  $('chatTitle').innerHTML = (openItem.kind === 'group' ? GI : '') + esc(openItem.title) + ' ' + accTag(openItem.acc);
+  $('chatTitle').innerHTML = (openItem.kind === 'group' ? GI : openItem.kind === 'channel' ? CI : openItem.kind === 'bot' ? BI : '') + esc(openItem.title) + ' ' + accTag(openItem.acc);
   let sub = openItem.kind === 'group' ? 'group' : '';
   const ca = Math.floor((cl ? cl.at : 0) / 1000);
   if (mine) sub = 'In progress <b data-since="' + ca + '">' + clock(nowSec() - ca) + '</b> · taken at ' + hm(ca);
@@ -1412,6 +1415,8 @@ function svcText(m) {
 }
 function statusOf(it) {
   if (it.kind === 'group') { const n = it.entity && it.entity.participantsCount; return n ? n + ' members' : 'group'; }
+  if (it.kind === 'channel') { const n = it.entity && it.entity.participantsCount; return n ? n + ' subscribers' : 'channel'; }
+  if (it.kind === 'bot') return 'bot';
   const st = it.entity && it.entity.status; if (!st) return '';
   if (st.className === 'UserStatusOnline') return '<span class="chstat">online</span>';
   if (st.className === 'UserStatusOffline') return 'last seen ' + (dayKey(st.wasOnline) === new Date().toDateString() ? 'at ' + hm(st.wasOnline) : dayTime(st.wasOnline) + ' ' + hm(st.wasOnline));
@@ -2061,7 +2066,7 @@ $('rebuildBtn').onclick = async () => {
 
 async function afterSent(it, sentAt) {
   sentAt = sentAt || Date.now();
-  if (isInternal(it.k)) { delete queue[it.k]; replyTo = null; renderReplyBar(); renderQueue(); loadChat(true); return; }
+  if (isInternal(it.k) || it.kind === 'channel' || it.kind === 'bot') { delete queue[it.k]; replyTo = null; renderReplyBar(); renderQueue(); loadChat(true); return; }
   try {
     if (!claims[it.k] || claims[it.k].uid !== me.uid) {
       // написал в чат, не нажав «Взял» — берём автоматически (например, «hello» в группе)
